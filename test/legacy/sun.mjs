@@ -1,0 +1,20 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack)); p.on('console', m => { if (m.type() === 'error') errs.push('CONSOLE ' + m.text()); });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3500);
+const shot = (n) => p.screenshot({ path: `/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/${n}.png` });
+await p.evaluate(() => { document.getElementById('sec-site').open = true; document.getElementById('sec-entity').open = false; document.getElementById('sec-materials').open = false; plumb.ui.refresh(); });
+await p.waitForTimeout(200); await shot('sun0');
+// location dialog
+await p.click('#site-set'); await p.waitForTimeout(1500); await p.selectOption('#loc-town', { label: 'Salem' }).catch(e => console.log('town', e.message)); await p.waitForTimeout(2500); await shot('sun1');
+await p.click('[data-ok]'); await p.waitForTimeout(4000);
+console.log('site', await p.evaluate(() => JSON.stringify(plumb.model.settings.site)));
+console.log('sunDir', await p.evaluate(() => plumb.view.sunDir.toArray().map(x => x.toFixed(3)).join(',')));
+const t0 = Date.now(); await p.click('#site-check'); await p.waitForTimeout(500); await p.waitForSelector('.site-sum', { timeout: 120000 }); console.log('check ms', Date.now() - t0);
+console.log(await p.evaluate(() => document.querySelector('.site-sum').innerText + '\n' + [...document.querySelectorAll('.site-row')].slice(0, 12).map(r => r.innerText.replace(/\s+/g, ' ')).join('\n')));
+await shot('sun2');
+const t1 = Date.now(); await p.check('#site-map'); await p.waitForTimeout(800); console.log('map ms', Date.now() - t1); await shot('sun3');
+await p.click('.site-row'); await p.waitForTimeout(600); await shot('sun4');
+console.log(errs.join('\n')); await b.close();

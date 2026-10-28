@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+p.on('pageerror', e => console.log('PAGEERR ' + e.message + '\n' + e.stack.split('\n').slice(0,5).join('\n')));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(1200);
+await p.evaluate(() => localStorage.clear());
+await p.click('[data-mode="sheets"]'); await p.waitForTimeout(3000);
+const S = (x, y) => p.evaluate(([x, y]) => { const r = document.getElementById('sheet-stage').getBoundingClientRect(); const z = plumb.sheets.z; return { x: r.left + x * z, y: r.top + y * z }; }, [x, y]);
+const st = () => p.evaluate(() => [plumb.sheets.tool, plumb.sheets.page().items.map(i=>i.type+(i.text!=null?':'+i.text:'')).join(), !!plumb.sheets.editing, document.activeElement.tagName, plumb.sheets.editing?.ta.value]);
+let s = await S(10, 1.5); await p.mouse.move(s.x, s.y, {steps:3}); await p.mouse.click(s.x, s.y); await p.waitForTimeout(300);
+console.log(await st());
+await p.keyboard.press('t'); console.log(await st());
+s = await S(1, 9.6); await p.mouse.move(s.x, s.y, {steps:3}); await p.mouse.click(s.x, s.y); await p.waitForTimeout(200);
+console.log(await st());
+await p.keyboard.type('Concept A'); console.log(await st());
+await p.keyboard.press('Escape'); await p.waitForTimeout(200); console.log(await st());
+await b.close();

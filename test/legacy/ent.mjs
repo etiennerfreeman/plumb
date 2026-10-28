@@ -1,0 +1,14 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+const id = await p.evaluate(() => { const i = plumb.model.root.insts.find(i => plumb.model.def(i.def).kind === 'component'); plumb.clearSel(false); plumb.sel.insts.add(i.id); plumb.selChanged(); return i.id; });
+await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+console.log('ctx', await p.evaluate(() => plumb.ctxPath), id);
+await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+await p.evaluate(() => { const i = plumb.model.root.insts.find(i => plumb.model.def(i.def).kind === 'drawing'); plumb.clearSel(false); plumb.sel.insts.add(i.id); plumb.selChanged(); });
+await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+console.log('dwEdit', await p.evaluate(() => !!plumb.dwEdit));
+console.log(errs.join('\n')); await b.close();

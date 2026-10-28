@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+await p.evaluate(() => { document.querySelector('#sec-plants').open = true; });
+await p.click('#mplants [data-tab="objects"]'); await p.waitForTimeout(200);
+const n = () => p.evaluate(() => document.querySelectorAll('#mplants [data-proj]').length);
+console.log('collapsed', await n(), await p.textContent('#mplants .cp-projhead'));
+await p.click('#mplants .cp-projhead'); await p.waitForTimeout(100); console.log('open', await n());
+await p.click('#mplants .cp-projhead'); await p.waitForTimeout(100); console.log('closed', await n());
+console.log(errs.join('\n')); await b.close();

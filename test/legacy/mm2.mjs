@@ -1,0 +1,21 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(2500);
+await p.click('#md-add'); await p.waitForTimeout(200); await p.fill('#pr-in', 'Existing'); await p.keyboard.press('Enter'); await p.waitForTimeout(800);
+await p.click('[data-mode="sheets"]'); await p.waitForTimeout(3500);
+await p.screenshot({ path: '/tmp/claude-0/mm5.png', clip: { x: 130, y: 85, width: 1015, height: 780 } });
+console.log('active', await p.evaluate(() => plumb.model.modelEntry().name), 'defs', await p.evaluate(() => plumb.model.defs.size));
+// screenshot to drawing from proposed top view
+await p.click('[data-mode="model"]'); await p.waitForTimeout(500);
+await p.click('#model-strip [data-model]:first-child'); await p.waitForTimeout(1000);
+await p.click('[data-proj="ortho"]'); await p.click('[data-view="top"]'); await p.waitForTimeout(600);
+await p.click('[data-cmd="view-to-drawing"]'); await p.waitForTimeout(200);
+await p.click('[data-vdm="image"]'); await p.selectOption('#vd-dw', { index: 1 }); await p.click('[data-ok]'); await p.waitForTimeout(2500);
+console.log('img', await p.evaluate(() => { const d = plumb.drawings.dw; const im = d.ents.find(e => e.t === 'image'); return [d.name, d.sheets.map(s => s.name).join(','), im && [Math.round(im.p.x), Math.round(im.p.y), Math.round(im.w), Math.round(im.h), im.src.length]]; }));
+await p.evaluate(() => plumb.drawings.zoomExtents()); await p.waitForTimeout(800);
+await p.screenshot({ path: '/tmp/claude-0/mm6.png' });
+console.log('ls size', await p.evaluate(() => (localStorage.getItem('plumb-autosave') || '').length));
+console.log(errs.join('\n')); await b.close();

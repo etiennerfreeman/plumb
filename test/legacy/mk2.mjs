@@ -1,0 +1,20 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.click('[data-mode="sheets"]'); await p.waitForTimeout(1000);
+await p.getByText('+ Add sheet').click(); await p.waitForTimeout(600);
+await p.evaluate(() => { const s = plumb.sheets; s.create('drawing', { x: 0.6, y: 0.6 }, { x: 8.6, y: 7.9 }, {}); });
+await p.waitForTimeout(400);
+await p.selectOption('[data-prop="style"]', 'marker'); await p.waitForTimeout(1500);
+await p.screenshot({ path: '/tmp/claude-0/mk3.png' });
+// PDF export path
+const t0 = Date.now();
+const dl = p.waitForEvent('download', { timeout: 60000 }).catch(() => null);
+await p.evaluate(() => { window.__blob = null; const s = plumb.sheets; return import('/test/index.html').catch(()=>0); });
+const info = await p.evaluate(async () => { const t = performance.now(); const orig = plumb.ui.toast; let err = null; plumb.ui.toast = (m) => { if (/fail|couldn|error/i.test(m)) err = m; }; await plumb.sheets.exportPDF(); plumb.ui.toast = orig; return { ms: performance.now() - t, err }; });
+console.log('export', info);
+const d = await dl; if (d) { const path = '/tmp/claude-0/mk.pdf'; await d.saveAs(path); console.log('pdf saved', (await import('fs')).statSync(path).size, 'bytes in', Date.now() - t0, 'ms'); } else console.log('no download');
+console.log(errs.join('\n')); await b.close();

@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(2500);
+await p.keyboard.press('o'); await p.waitForTimeout(100);
+const cur = await p.evaluate(() => getComputedStyle(plumb.view.renderer.domElement).cursor);
+console.log(cur.slice(0, 60));
+const m = cur.match(/url\("(.*?)"\)/); const svg = decodeURIComponent(m[1].replace('data:image/svg+xml,', ''));
+await p.setContent(`<body style="margin:0;background:#c9cbbf">${svg.replace('width="26" height="26"', 'width="130" height="130"')}</body>`);
+await p.screenshot({ path: '/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/cur.png', clip: { x: 0, y: 0, width: 140, height: 140 } });
+await b.close();

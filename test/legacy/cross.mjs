@@ -1,0 +1,30 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+const shot = (n) => p.screenshot({ path: `/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/${n}.png` });
+await p.evaluate(() => { plumb.newModel(); const T = plumb.view.camera.position.constructor; const m = plumb.ctxDef().mesh; plumb.begin('a');
+  const { keys } = m.addPolyline([new T(0,0,0), new T(4,0,0), new T(4,4,0), new T(0,4,0)], true); const made = m.heal(keys); m.pushPull(made[0], (m.faceNormal(made[0]).z > 0 ? 1 : -1) * 36);
+  plumb.changed(plumb.ctxDef()); plumb.clearSel(false); m.f.forEach((_, k) => plumb.sel.faces.add(k)); m.e.forEach((_, k) => plumb.sel.edges.add(k)); plumb.makeGroup('component');
+  const t = plumb.tools.array; plumb.setTool('array'); t.a = new T(0,0,0); t.b = new T(120,0,0); t.commit(10); plumb.clearSel(); plumb.view.setView('iso'); plumb.view.zoomExtents(); });
+await p.waitForTimeout(1500);
+const S = (x, y, z = 0) => p.evaluate(([x, y, z]) => { const v = plumb.view; const r = v.renderer.domElement.getBoundingClientRect(); const s = v.toScreen(new (v.camera.position.constructor)(x, y, z)); return { x: r.left + s.x, y: r.top + s.y }; }, [x, y, z]);
+const drag = async (a, c) => { await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(c.x, c.y, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(200); return p.evaluate(() => plumb.sel.insts.size); };
+// crossing band through mid-height, right to left
+let A = await S(140, 2, 22), B = await S(-10, 2, 14);
+console.log('insts', await p.evaluate(() => plumb.model.root.insts.length));
+console.log('crossing mid band', await drag({ x: A.x, y: Math.min(A.y, B.y) }, { x: B.x, y: Math.max(A.y, B.y) }));
+await p.evaluate(() => plumb.clearSel());
+A = await S(140, 2, 40); B = await S(-10, 2, -4);
+console.log('crossing all', await drag({ x: Math.max(A.x, B.x) + 20, y: Math.min(A.y, B.y) - 10 }, { x: Math.min(A.x, B.x) - 20, y: Math.max(A.y, B.y) + 10 }));
+await p.evaluate(() => plumb.clearSel());
+console.log('window all', await drag({ x: Math.min(A.x, B.x) - 20, y: Math.min(A.y, B.y) - 10 }, { x: Math.max(A.x, B.x) + 20, y: Math.max(A.y, B.y) + 10 }));
+await p.evaluate(() => plumb.clearSel());
+// thin band across the middle of every post (no corners inside)
+const mids = []; for (const x of [0, 60, 120]) mids.push(await S(x + 2, 2, 18));
+const y = mids[1].y; console.log('thin band', await drag({ x: mids[2].x + 40, y: y - 3 }, { x: mids[0].x - 40, y: y + 3 }));
+await shot('cross');
+console.log(await p.evaluate(([y]) => { const v = plumb.view; const r = v.renderer.domElement.getBoundingClientRect(); return plumb.model.root.insts.map(i => { const b = plumb.instLocalBox(i).applyMatrix4(i.m); const ys = []; for (const z of [b.min.z, b.max.z]) for (const x of [b.min.x, b.max.x]) for (const yy of [b.min.y, b.max.y]) ys.push(v.toScreen(new (v.camera.position.constructor)(x, yy, z)).y + r.top); return [Math.round(b.min.x), Math.round(Math.min(...ys)), Math.round(Math.max(...ys)), plumb.sel.insts.has(i.id)]; }); }, [y]), 'band', y);
+console.log(errs.join('\n')); await b.close();

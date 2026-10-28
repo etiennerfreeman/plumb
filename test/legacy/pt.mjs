@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(2000);
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(600);
+await p.click('#pl-place'); await p.waitForTimeout(100);
+await p.mouse.click(400, 300); await p.waitForTimeout(100);
+await p.fill('#pb-q', 'salal'); await p.waitForTimeout(150); await p.click('#pb-list [data-plant]'); await p.waitForTimeout(100);
+await p.mouse.move(500, 300); await p.mouse.click(500, 300); await p.waitForTimeout(150);
+console.log(await p.evaluate(() => plumb.drawings.dw.ents.filter(e => e.t === 'plant').slice(-2).map(e => e.plant)), await p.evaluate(() => document.querySelector('#cmd-prompt').innerText));
+console.log(errs.join('\n')); await b.close();

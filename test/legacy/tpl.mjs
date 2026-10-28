@@ -1,0 +1,34 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+const shot = (n) => p.screenshot({ path: `/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/${n}.png` });
+await p.evaluate(() => { document.querySelector('#sec-plants').open = true; document.querySelector('#sec-entity').open = false; });
+await p.click('#mplants [data-tab="objects"]'); await p.waitForTimeout(200);
+await p.click('#mplants [data-cp-tpl]'); await p.waitForTimeout(200);
+await p.fill('#te-newcat', 'Benches & seating'); await p.click('#te-addcat'); await p.waitForTimeout(100);
+await p.fill('#te-label', 'Lead time'); await p.selectOption('#te-type', 'number'); await p.fill('#te-unit', 'weeks'); await p.click('#te-savef'); await p.waitForTimeout(100);
+await p.fill('#te-label', 'Finish'); await p.selectOption('#te-type', 'select'); await p.fill('#te-opts', 'Natural, Stained, Painted'); await p.click('#te-savef'); await p.waitForTimeout(100);
+await shot('t1');
+await p.click('[data-done]'); await p.waitForTimeout(200);
+// details on bench
+await p.hover('#mplants [data-item="starter-bench"]'); await p.click('#mplants [data-info="starter-bench"]'); await p.waitForTimeout(200);
+await p.selectOption('#cd-cat', { label: 'Benches & seating' }); await p.waitForTimeout(100);
+const ids = await p.evaluate(() => [...document.querySelectorAll('#cd-form [id^=fi-]')].map(x => x.id));
+console.log('fields', ids);
+await p.fill('#fi-cost', '450'); await p.fill('#fi-notes', 'Western red cedar, from Rocky Mountain'); 
+const lt = ids.find(i => i !== 'fi-cost' && i !== 'fi-supplier' && i !== 'fi-notes' && !i.includes('select')); 
+await p.evaluate((ids) => { const n = [...document.querySelectorAll('#cd-form input[type=number]')].find(x => x.id !== 'fi-cost'); n.value = 6; const s = document.querySelector('#cd-form select'); s.value = 'Stained'; }, ids);
+await shot('t2');
+await p.click('.modal [data-ok]'); await p.waitForTimeout(900);
+console.log('item', await p.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('plumb-library')).items.find(i => i.id === 'starter-bench')).slice(0, 0) || JSON.stringify((() => { const L = JSON.parse(localStorage.getItem('plumb-library')); const it = L.items.find(i => i.id === 'starter-bench'); return { cat: it.cat, info: it.info, cats: L.schema.cats.map(c => c.name) }; })())));
+await shot('t3');
+// plant details
+await p.click('#mplants [data-tab="plants"]'); await p.waitForTimeout(200);
+await p.click('#mplants .pb-details'); await p.waitForTimeout(200);
+await p.fill('#fi-cost', '38.5'); await p.selectOption('#fi-container', '5 gal'); await p.click('.modal [data-ok]'); await p.waitForTimeout(300);
+console.log('plant card', await p.evaluate(() => document.querySelector('#mplants .pl-card').innerText.replace(/\n/g, ' | ')));
+await shot('t4');
+console.log(errs.join('\n')); await b.close();

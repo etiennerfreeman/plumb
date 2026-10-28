@@ -1,0 +1,14 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack)); p.on('console', m => { if (m.type() === 'error' || m.type()==='warning') errs.push(m.text()); });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(600);
+await p.click('#dsec-pres summary'); await p.click('[data-pv="marker"]');
+const t0 = Date.now(); await p.waitForTimeout(500); 
+console.log('render ms', await p.evaluate(() => { const d = plumb.drawings; const t = performance.now(); d._mk = null; d._draw(); return performance.now() - t; }));
+await p.screenshot({ path: '/tmp/claude-0/mk1.png' });
+await p.evaluate(() => { const d = plumb.drawings; d.v.z *= 2.2; d.v.cx = 200; d.v.cy = 80; d._mk = null; d._draw(); });
+await p.screenshot({ path: '/tmp/claude-0/mk2.png' });
+console.log(errs.join('\n')); await b.close();

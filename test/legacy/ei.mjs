@@ -1,0 +1,20 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 1000 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+const shot = (n) => p.screenshot({ path: `/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/${n}.png` });
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(800);
+const pick = (pred) => p.evaluate((pred) => { const d = plumb.drawings; const e = d.dw.ents.find(new Function('e', 'return ' + pred)); d.sel = new Set(e ? [e.id] : []); d.draw(); d.refreshPanels(); return document.getElementById('dpanel-props').innerText.replace(/\n+/g, ' | ').slice(0, 500); }, pred);
+for (const pr of ["e.t==='hatch'&&e.pat==='lawn'", "e.t==='plant'", "e.t==='pline'&&e.closed", "e.t==='dim'", "e.t==='leader'"]) console.log(pr, '→', await pick(pr));
+await shot('ei1');
+// tags + notes on a plant
+await pick("e.t==='plant'"); await p.fill('#p-tag', 'phase 1'); await p.press('#p-tag', 'Enter'); await p.waitForTimeout(150);
+await p.fill('#p-notes', 'Stake at planting'); await p.press('#p-notes', 'Tab'); await p.waitForTimeout(150);
+console.log('saved', await p.evaluate(() => { const e = plumb.drawings.dw.ents.find((x) => x.t === 'plant'); return JSON.stringify({ tags: e.tags, notes: e.notes }); }));
+await p.click('#p-similar'); await p.waitForTimeout(150); console.log('similar', await p.evaluate(() => document.getElementById('dpanel-props').innerText.replace(/\n+/g, ' | ').slice(0, 200)));
+await p.evaluate(() => { const d = plumb.drawings; d.sel = new Set(d.dw.ents.filter((e) => e.t === 'pline' || e.t === 'hatch').map((e) => e.id)); d.refreshPanels(); });
+console.log('multi', await p.evaluate(() => document.getElementById('dpanel-props').innerText.replace(/\n+/g, ' | ').slice(0, 250)));
+await shot('ei2');
+console.log(errs.join('\n')); await b.close();

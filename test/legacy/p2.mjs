@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = [];
+p.on('pageerror', e => errs.push('PAGEERR ' + e.message + '\n' + e.stack.split('\n').slice(0,5).join('\n')));
+p.on('console', m => { if (m.type() === 'error' && !m.text().includes('404')) errs.push(m.text()); });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.click('[data-mode="sheets"]'); await p.waitForTimeout(1500);
+await p.click('[data-stool="symbol"]'); await p.waitForTimeout(150);
+await p.getByText('Plant schedule', { exact: true }).click(); await p.waitForTimeout(150);
+const r = await p.$eval('#sheet-stage', c => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }).catch(e => null);
+console.log('canvas', r);
+await p.mouse.click(r.x + r.w * 0.7, r.y + r.h * 0.3); await p.waitForTimeout(1500);
+await p.screenshot({ path: '/tmp/claude-0/p2a.png' });
+console.log(errs.join('\n'));
+await b.close();

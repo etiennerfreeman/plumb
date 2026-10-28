@@ -1,0 +1,22 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+const shot = (n) => p.screenshot({ path: `/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/${n}.png` });
+await p.evaluate(() => { plumb.newModel(); const T = plumb.view.camera.position.constructor; const m = plumb.ctxDef().mesh; plumb.begin('r'); const { keys } = m.addPolyline([new T(0,0,0), new T(120,0,0), new T(120,60,0), new T(0,60,0)], true); m.heal(keys); plumb.changed(plumb.ctxDef()); plumb.view.zoomExtents(); });
+await p.waitForTimeout(1500);
+const S = (x, y, z = 0) => p.evaluate(([x, y, z]) => { const v = plumb.view; const r = v.renderer.domElement.getBoundingClientRect(); const s = v.toScreen(new (v.camera.position.constructor)(x, y, z)); return { x: r.left + s.x, y: r.top + s.y }; }, [x, y, z]);
+await p.keyboard.press('p');
+let c = await S(120, 60); await p.mouse.move(c.x - 6, c.y + 5, { steps: 3 }); await p.waitForTimeout(150); await shot('pp1');
+console.log('hover', await p.evaluate(() => [plumb.tools.pushpull.grab?.corner, plumb.tools.pushpull.grab?.p.toArray().map(Math.round)]), await p.evaluate(() => document.querySelector('#marker').className));
+await p.mouse.click(c.x - 6, c.y + 5); await p.waitForTimeout(100);
+const up = await S(120, 60, 30); await p.mouse.move(up.x, up.y, { steps: 6 }); await p.waitForTimeout(200); await shot('pp2');
+console.log('op', await p.evaluate(() => [plumb.tools.pushpull.op.p0.toArray().map(Math.round), Math.round(plumb.tools.pushpull.op.t)]));
+await p.keyboard.type('24'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+// surface point
+c = await S(60, 30, 24); await p.mouse.move(c.x, c.y, { steps: 3 }); await p.waitForTimeout(150);
+console.log('surface', await p.evaluate(() => [plumb.tools.pushpull.grab?.corner, plumb.tools.pushpull.grab?.p.toArray().map(Math.round)]));
+await shot('pp3');
+console.log(errs.join('\n')); await b.close();

@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core'; import fs from 'fs';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message)); p.on('requestfailed', r => errs.push('REQFAIL ' + r.url().slice(0, 100)));
+await p.route(/^https?:/, (r) => r.abort());
+await p.goto('file:///home/claude/plumb/dist/app/plumb.html'); await p.waitForTimeout(3000);
+const b64 = fs.readFileSync(process.argv[2]).toString('base64');
+console.log(await p.evaluate(async ([b64]) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const R = await plumbCAD.readCAD('a.dwg', u.buffer); const N = plumbCAD.normalize(R.raw, R.kind); return N.ents.length + ' ' + N.layers.size; }, [b64]));
+console.log(errs.join('\n')); await b.close();

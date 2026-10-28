@@ -1,0 +1,16 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(2500);
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(600);
+await p.evaluate(() => { const l = document.querySelector('#dpanel-plants .pb-list'); l.scrollTop = 900; });
+await p.waitForTimeout(100);
+console.log(await p.evaluate(() => [plumb.drawings._pbKeep, document.querySelector('#dpanel-plants .pb-list').scrollHeight, document.querySelectorAll('.pb-list').length]));
+await p.evaluate(() => { const k = plumb.drawings._pbKeep; let v = k.scroll; Object.defineProperty(k, 'scroll', { get() { return v; }, set(x) { if (!x) console.log('ZERO', new Error().stack.split('\n').slice(1,5).join(' / ')); v = x; } }); });
+await p.evaluate(() => document.addEventListener('click', (e) => { const l = e.target.closest('.pb-list'); console.log('CLICK', l && l.scrollTop, l && l.isConnected, l === document.querySelector('#dpanel-plants .pb-list')); }, true));
+p.on('console', m => console.log('C', m.text()));
+const row = await p.evaluateHandle(() => { const l = document.querySelector('#dpanel-plants .pb-list'); const rs = [...l.querySelectorAll('[data-plant]')]; return rs.find(r => r.offsetTop > l.scrollTop + 40); });
+await row.click(); await p.waitForTimeout(300);
+console.log(await p.evaluate(() => [plumb.drawings._pbKeep, document.querySelector('#dpanel-plants .pb-list').scrollTop]));
+await b.close();

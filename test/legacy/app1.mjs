@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] }); const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+const errs=[]; p.on('pageerror', e=>errs.push(e.message)); p.on('console', m=>{ if(m.type()==='error') errs.push(m.text()); });
+await p.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : (errs.push('NET '+r.request().url()), r.abort()));
+await p.addInitScript(() => { let rec=null; window.plumbNative = { readRecoverySync:()=>rec, writeRecovery:async(j,pa)=>{rec={text:j,path:pa}; window.__rec=rec;}, setTitle:(n,pa)=>{window.__title=n}, saveProject:async()=>({path:'/x/A.plumb',name:'A.plumb'}), openProject:async()=>null, saveFile:async(f)=>({path:'/x/'+f,name:f}), showFolder:async()=>{} }; });
+await p.goto('file:///home/claude/plumb/dist/app/plumb.html'); await p.waitForTimeout(2500);
+await p.evaluate(()=>window.plumb.ui.menuCommand('save')); await p.waitForTimeout(300);
+await p.evaluate(()=>window.plumb.ui.autosave(true));
+console.log('title', await p.evaluate(()=>window.__title), 'path', await p.evaluate(()=>window.plumb.filePath), 'rec', await p.evaluate(()=>!!window.__rec));
+await p.screenshot({path:'/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/app.png'});
+console.log('errs', errs); await b.close();

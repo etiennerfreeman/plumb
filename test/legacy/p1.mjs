@@ -1,0 +1,36 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = [];
+p.on('pageerror', e => errs.push('PAGEERR ' + e.message + '\n' + e.stack.split('\n').slice(0,5).join('\n')));
+p.on('console', m => { if (m.type() === 'error' && !m.text().includes('404')) errs.push(m.text()); });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(800);
+const W = (x, y) => p.evaluate(([x, y]) => { const d = plumb.drawings; const r = d.canvas.getBoundingClientRect(); const s = d.toScreen({ x, y }); return { x: r.left + s.x, y: r.top + s.y }; }, [x, y]);
+const click = async (x, y) => { const s = await W(x, y); await p.mouse.move(s.x, s.y, { steps: 3 }); await p.mouse.click(s.x, s.y); };
+const cmd = async (t) => { await p.keyboard.type(t); await p.keyboard.press('Enter'); await p.waitForTimeout(80); };
+const count = () => p.evaluate(() => plumb.drawings.dw.ents.filter(e => e.t === 'plant').map(e => e.plant).reduce((a, k) => (a[k] = (a[k] || 0) + 1, a), {}));
+const before = await count(); console.log('before', before);
+await cmd('PT'); await cmd('C'); await cmd('boxwood'); await cmd('500,0'); await cmd('540,0'); await p.keyboard.press('Escape');
+console.log('PT', await count(), await p.evaluate(()=>plumb.drawings.lastMsg||''));
+await cmd('L'); await cmd('500,60'); await cmd('740,60'); await p.keyboard.press('Escape');
+await cmd('PR'); await click(620, 60); await cmd('36');
+console.log('PR', await count());
+await cmd('REC'); await cmd('500,100'); await cmd('740,220');
+await cmd('PT'); await cmd('C'); await cmd('FES'); await p.keyboard.press('Escape');
+await p.evaluate(() => plumb.drawings.zoomExtents()); await p.waitForTimeout(200);
+await cmd('PF'); await click(600, 160); await cmd('18');
+console.log('PF', await count(), await p.evaluate(() => document.querySelector('#cmd-history').innerText.split('\n').slice(-8).join(' | ')));
+await p.evaluate(() => plumb.drawings.zoomExtents && plumb.drawings.zoomExtents()); await p.waitForTimeout(300);
+await p.screenshot({ path: '/tmp/claude-0/p1a.png' });
+// model view of the placed site plan
+await p.click('[data-mode="model"]'); await p.waitForTimeout(1500);
+await p.evaluate(() => plumb.view.setView('iso')); await p.waitForTimeout(800);
+await p.screenshot({ path: '/tmp/claude-0/p1b.png' });
+// sheets: plant schedule
+await p.click('[data-mode="sheets"]'); await p.waitForTimeout(1000);
+const rows = await p.evaluate(() => { const s = plumb.sheets; return typeof s.plantRows === 'function' ? s.plantRows({}).map(r => r.code + ':' + r.qty).join(' ') : 'no fn'; });
+console.log('schedule rows', rows);
+console.log(errs.join('\n'));
+await b.close();

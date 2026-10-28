@@ -1,0 +1,16 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(2000);
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(600);
+console.log(await p.evaluate(() => { const t = document.querySelector('#draw-tray'); const l = document.querySelector('#dpanel-plants .pb-list'); const r = l.getBoundingClientRect(); return [t.scrollTop, t.scrollHeight, t.clientHeight, r.top, r.bottom]; }));
+await p.evaluate(() => { const t = document.querySelector('#draw-tray'); const l = document.querySelector('#dpanel-plants .pb-list'); t.scrollTop += l.getBoundingClientRect().top - 200; l.scrollTop = 900; });
+await p.waitForTimeout(100);
+const pos = await p.evaluate(() => { const l = document.querySelector('#dpanel-plants .pb-list'); const rs = [...l.querySelectorAll('[data-plant]')]; const x = rs.find(r => r.getBoundingClientRect().top > l.getBoundingClientRect().top + 60); const b = x.getBoundingClientRect(); return { x: b.left + 40, y: b.top + 8, id: x.dataset.plant }; });
+await p.mouse.click(pos.x, pos.y); await p.waitForTimeout(300);
+console.log(pos.id, await p.evaluate(() => [plumb.drawings.dw.plant, document.querySelector('#dpanel-plants .pb-list').scrollTop, document.querySelector('#draw-tray').scrollTop]));
+await p.click('#pl-place'); await p.waitForTimeout(300);
+console.log(await p.evaluate(() => [document.querySelector('#dpanel-plants .pb-list').scrollTop, document.querySelector('#draw-tray').scrollTop]));
+await p.mouse.click(pos.x, pos.y + 26); await p.waitForTimeout(300);
+console.log(await p.evaluate(() => [plumb.drawings.dw.plant, document.querySelector('#dpanel-plants .pb-list').scrollTop, document.querySelector('#draw-tray').scrollTop]));
+await b.close();

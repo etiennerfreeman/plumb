@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.mouse.move(300, 300); await p.mouse.down(); await p.mouse.move(500, 450, { steps: 6 }); await p.mouse.move(700, 600, { steps: 6 }); await p.waitForTimeout(200);
+await p.screenshot({ path: '/tmp/claude-0/sb1.png' });
+console.log(await p.evaluate(() => { const s = document.getElementById('selbox'); const cs = getComputedStyle(s); return [s.hidden, cs.display, cs.zIndex, s.style.left, s.style.top, s.style.width]; }));
+await p.mouse.up(); await p.waitForTimeout(200);
+console.log('sel', await p.evaluate(() => plumb.selCount())); console.log(errs.join('\n')); await b.close();

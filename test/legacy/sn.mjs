@@ -1,0 +1,15 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(600);
+const W = (x, y) => p.evaluate(([x, y]) => { const d = plumb.drawings; const r = d.canvas.getBoundingClientRect(); const s = d.toScreen({ x, y }); return { x: r.left + s.x, y: r.top + s.y }; }, [x, y]);
+await p.keyboard.type('L'); await p.keyboard.press('Enter');
+const probe = async () => { const s = await W(-142, -178); await p.mouse.move(s.x, s.y, { steps: 2 }); await p.waitForTimeout(50); return p.evaluate(() => { const d = plumb.drawings; const t = d.computeTrack(d.toWorld(d.mouse.x, d.mouse.y)); return t.kind || 'none'; }); };
+console.log('snap on', await probe());
+const sid = await p.evaluate(() => plumb.drawings.dw.sheets[0].id);
+await p.click(`[data-snap="${sid}"]`); console.log('snap off', await probe());
+await p.screenshot({ path: '/tmp/claude-0/sn.png', clip: { x: 1144, y: 370, width: 296, height: 140 } });
+console.log(errs.join('\n')); await b.close();

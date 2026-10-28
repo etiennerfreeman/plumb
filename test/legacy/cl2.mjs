@@ -1,0 +1,20 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.mouse.move(300, 300); await p.mouse.down(); await p.mouse.move(700, 600, { steps: 8 }); await p.waitForTimeout(200);
+await p.screenshot({ path: '/tmp/claude-0/sb1.png', clip: { x: 92, y: 43, width: 1050, height: 820 } }); await p.mouse.up();
+await p.mouse.move(800, 650); await p.mouse.down(); await p.mouse.move(400, 350, { steps: 8 }); await p.waitForTimeout(200);
+await p.screenshot({ path: '/tmp/claude-0/sb2.png', clip: { x: 92, y: 43, width: 1050, height: 820 } }); await p.mouse.up();
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(600);
+await p.mouse.click(600, 400); await p.keyboard.press('Escape');
+await p.keyboard.type('di'); await p.waitForTimeout(150);
+await p.screenshot({ path: '/tmp/claude-0/cl2.png' });
+await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+console.log(await p.evaluate(() => document.querySelector('#cmd-prompt').innerText));
+// mid-command switch
+await p.keyboard.press('Escape'); await p.keyboard.type('line'); await p.keyboard.press('Enter'); await p.keyboard.type('trim'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+console.log(await p.evaluate(() => document.querySelector('#cmd-prompt').innerText));
+console.log(errs.join('\n')); await b.close();

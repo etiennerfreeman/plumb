@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+console.log(await p.evaluate(() => { plumb.newModel(); const T = plumb.view.camera.position.constructor; const m = plumb.ctxDef().mesh; plumb.begin('a');
+  const { keys } = m.addPolyline([new T(0,0,0), new T(4,0,0), new T(4,4,0), new T(0,4,0)], true); m.heal(keys); plumb.changed(plumb.ctxDef());
+  plumb.clearSel(false); m.f.forEach((_, k) => plumb.sel.faces.add(k)); m.e.forEach((_, k) => plumb.sel.edges.add(k)); plumb.makeGroup('component');
+  const t = plumb.tools.array; plumb.setTool('array'); t.a = new T(0,0,0); t.b = new T(50,0,0); t.commit(5);
+  const insts = plumb.model.root.insts; plumb.clearSel(false); insts.slice(2, 5).forEach(i => plumb.sel.insts.add(i.id)); plumb.makeUnique();
+  return insts.map(i => plumb.model.def(i.def).name); }));
+console.log(errs.join('\n')); await b.close();

@@ -1,0 +1,21 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 1000 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+const shot = (n) => p.screenshot({ path: `/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/${n}.png` });
+await p.click('[data-mode="drawings"]'); await p.waitForTimeout(800); await p.click('#dw-add'); await p.waitForTimeout(300);
+await p.evaluate(() => { document.querySelectorAll('#draw-tray details').forEach((d) => d.open = false); const s = document.getElementById('dpanel-pens').closest('details'); s.open = true; });
+const type = async (t) => { await p.focus('#cmd-input'); await p.keyboard.type(t); await p.keyboard.press('Enter'); await p.waitForTimeout(80); };
+await p.click('.pen-pick[data-use="h"] .nm'); await p.waitForTimeout(100);
+await p.selectOption('#pen-lt', 'dashed'); await p.waitForTimeout(100);
+await type('LINE'); await type('0,0'); await type('100,0'); await p.keyboard.press('Escape');
+await type('C'); await type('50,50'); await type('20');
+await type('TEXT'); await type('0,-30'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape');
+// via status chip
+await p.click('#pen-chip'); await p.waitForTimeout(150); await shot('pen2'); await p.click('.menu >> text=By sheet'); await p.waitForTimeout(100);
+await type('LINE'); await type('0,20'); await type('100,20'); await p.keyboard.press('Escape');
+console.log(await p.evaluate(() => plumb.drawings.dw.ents.map((e) => `${e.t}:${e.pen}/${e.lt ?? '-'}`).join(' ')));
+console.log('chip', await p.textContent('#pen-chip'));
+await shot('pen1'); console.log(errs.join('\n')); await b.close();

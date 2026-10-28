@@ -1,0 +1,17 @@
+import * as G from '../src/drawings/geom.js';
+const L = (ax,ay,bx,by) => ({ id: G.eid(), t:'line', a:G.P(ax,ay), b:G.P(bx,by), sheet:'s' });
+const ents = [L(0,0,100,0), L(50,-20,50,20), L(80,-20,80,20)];
+const cut = ents.flatMap(e => G.prims(e, {}));
+console.log('trim', JSON.stringify(G.trimEnt(ents[0], G.P(65,1), cut, {}).map(e=>[e.a,e.b])));
+console.log('extend', JSON.stringify(G.extendEnt(L(0,10,40,10), G.P(39,10), [L(50,-20,50,20)].flatMap(e=>G.prims(e,{})))));
+const pl = { id:'p', t:'pline', pts:[G.P(0,0),G.P(100,0),G.P(100,100),G.P(0,100)], closed:true, sheet:'s' };
+console.log('offset', JSON.stringify(G.offsetEnt(pl, 10, G.P(50,50)).pts));
+const f = G.filletLines(L(0,0,100,0), G.P(20,0), L(120,10,120,100), G.P(120,80), 10);
+console.log('fillet', JSON.stringify(f.lines.map(l=>[l.a,l.b])), f.arc && [f.arc.c, f.arc.a0, f.arc.a1]);
+const ci = { id:'c', t:'circle', c:G.P(0,0), r:10, sheet:'s' };
+console.log('trim circle', JSON.stringify(G.trimEnt(ci, G.P(10,0.1), [L(5,-20,5,20)].concat([L(-20,0,20,0)]).flatMap(e=>G.prims(e,{})), {}).map(e=>[e.a0,e.a1])));
+console.log('trim pline', JSON.stringify(G.trimEnt(pl, G.P(50,1), [L(30,-10,30,10), L(70,-10,70,10)].flatMap(e=>G.prims(e,{})), {}).map(e=>e.pts||[e.a,e.b])));
+const h = G.hatchGeom({ t:'hatch', loops:[pl.pts], pat:'lines', sc:1, ang:0 }, 48); console.log('hatch segs', h.segs.length);
+for (const pat of Object.keys(G.HATCHES)) console.log(pat, G.hatchGeom({ t:'hatch', loops:[pl.pts], pat, sc:1, ang:0 }, 48).segs.length);
+console.log(G.dashPolyline([G.P(0,0),G.P(10,0)], [3,1]).length);
+const d = { t:'dim', a:G.P(0,0), b:G.P(120,0), p:G.P(50,20), kind:'h' }; console.log('dim', G.dimGeom(d, 48).text.text);

@@ -1,0 +1,21 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + e.stack));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+await p.click('[data-proj="ortho"]'); await p.click('[data-view="front"]'); await p.waitForTimeout(600);
+await p.click('[data-cmd="view-to-drawing"]'); await p.waitForTimeout(200);
+const t0 = Date.now(); await p.click('[data-ok]'); await p.waitForTimeout(1500);
+console.log('front ->', await p.evaluate(() => { const d = plumb.drawings.dw; return [plumb.mode, d.name, d.scale, d.sheets.map(s => s.name + ':' + d.ents.filter(e => e.sheet === s.id).length).join(' '), d.ents.filter(e=>e.pen==='b').length]; }), Date.now() - t0, 'ms');
+await p.screenshot({ path: '/tmp/claude-0/vd1.png' });
+// iso into the same drawing
+await p.click('[data-mode="model"]'); await p.waitForTimeout(500); await p.click('[data-view="iso"]'); await p.waitForTimeout(500);
+await p.click('[data-cmd="view-to-drawing"]'); await p.waitForTimeout(200);
+await p.selectOption('#vd-dw', { index: 2 }); await p.click('[data-ok]'); await p.waitForTimeout(1500);
+console.log('iso ->', await p.evaluate(() => { const d = plumb.drawings.dw; return [d.name, d.sheets.map(s => s.name + ':' + d.ents.filter(e => e.sheet === s.id).length).join(' ')]; }));
+await p.evaluate(() => plumb.drawings.zoomExtents()); await p.waitForTimeout(300);
+await p.screenshot({ path: '/tmp/claude-0/vd2.png' });
+await p.click('#dw-refresh'); await p.waitForTimeout(800);
+console.log('refresh', await p.evaluate(() => { const d = plumb.drawings.dw; return d.sheets.map(s => s.name + ':' + d.ents.filter(e => e.sheet === s.id).length).join(' '); }));
+console.log(errs.join('\n')); await b.close();

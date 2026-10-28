@@ -1,0 +1,21 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3000);
+const shot = (n) => p.screenshot({ path: `/tmp/claude-0/-home-claude/f9097bb1-0ea1-5462-86b5-98f239713663/scratchpad/${n}.png` });
+// a 5.5" x 96" board, 1.5" thick, as a group
+await p.evaluate(() => { plumb.newModel(); const T = plumb.view.camera.position.constructor; const m = plumb.ctxDef().mesh; plumb.begin('r'); const { keys } = m.addPolyline([new T(0,0,0), new T(5.5,0,0), new T(5.5,96,0), new T(0,96,0)], true); m.heal(keys); m.pushPull([...m.f.keys()][0], -1.5); plumb.changed(plumb.ctxDef()); plumb.selectAll(); plumb.makeGroup('group'); plumb.view.setView('top'); plumb.view.zoomExtents(); });
+await p.waitForTimeout(1500);
+const S = (x, y, z = 0) => p.evaluate(([x, y, z]) => { const v = plumb.view; const r = v.renderer.domElement.getBoundingClientRect(); const s = v.toScreen(new (v.camera.position.constructor)(x, y, z)); return { x: r.left + s.x, y: r.top + s.y }; }, [x, y, z]);
+await p.keyboard.press('m'); await p.keyboard.press('Alt'); await p.waitForTimeout(50);
+let a = await S(0, 0, 1.5); await p.mouse.move(a.x, a.y, { steps: 3 }); await p.mouse.click(a.x, a.y);
+let c = await S(30, 0, 1.5); await p.mouse.move(c.x, c.y, { steps: 6 }); await p.waitForTimeout(100);
+await p.keyboard.type('6'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+console.log('after copy', await p.evaluate(() => plumb.model.root.insts.map(i => i.m.elements[12])));
+await p.keyboard.type('x20'); await p.waitForTimeout(50); console.log('vcb', await p.inputValue('#vcb-input')); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
+const xs = await p.evaluate(() => plumb.model.root.insts.map(i => +i.m.elements[12].toFixed(3)));
+console.log('count', xs.length, xs.slice(0, 4), xs.slice(-2));
+await p.evaluate(() => plumb.view.zoomExtents()); await p.waitForTimeout(800); await shot('arr');
+console.log(errs.join('\n')); await b.close();

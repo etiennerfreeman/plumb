@@ -1,0 +1,12 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = [];
+p.on('pageerror', e => errs.push('PAGEERR ' + e.message + '\n' + e.stack.split('\n').slice(0,5).join('\n')));
+p.on('console', m => { if (m.type() === 'error' && !m.text().includes('404')) errs.push(m.text()); });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(1500);
+await p.click('[data-mode="sheets"]');
+await p.waitForTimeout(6000);
+await p.screenshot({ path: '/tmp/claude-0/sh1.png' });
+console.log(errs.join('\n'));
+await b.close();

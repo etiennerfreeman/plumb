@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+await p.goto('http://localhost:8765/test/index.html'); await p.waitForTimeout(800);
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(3500);
+await p.evaluate(() => { plumb.model.addModel('T'); plumb.switchModel(plumb.model.models.at(-1).id); });
+await p.waitForTimeout(400);
+console.log(await p.evaluate(() => { const app = plumb; const V3 = plumb.view.camera.position.constructor; app.begin('b'); const d = app.model.newDef('group', 'B'); d.mesh.addPolyline([new V3(0,0,0), new V3(24,0,0), new V3(24,24,0), new V3(0,24,0)], true); app.model.root.insts.push(app.model.newInst(d.id, new plumb.view.camera.matrix.constructor())); app.changed(null); app.view.setView('top'); app.view.zoomExtents();
+  const bb = app.instLocalBox(app.model.root.insts[0]); const s = [bb.min, bb.max].map((v) => app.view.toScreen(v));
+  return JSON.stringify({ bb, s, n: app.boxSelect({ x: s[0].x - 20, y: s[1].y - 20 }, { x: s[1].x + 20, y: s[0].y + 20 }, false), w: app.view.w, h: app.view.h }); }));
+await b.close();
