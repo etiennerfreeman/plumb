@@ -1,0 +1,78 @@
+// Models space in the browser: drawing on faces, erasing, view shortcuts, selection.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp } from './harness.mjs';
+
+let app;
+before(async () => { app = await startApp(); });
+after(async () => { await app?.stop(); });
+
+test('the app starts in every space without errors', async () => {
+  const t = await app.open();
+  for (const mode of ['drawings', 'sheets', 'model']) {
+    await t.page.evaluate((m) => plumb.ui.setMode(m), mode); await t.page.waitForTimeout(1500);
+    assert.equal(await t.page.evaluate(() => plumb.mode), mode);
+  }
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
+});
+
+test('a line drawn across a box top, edge to edge, splits the face (with and without helper snaps)', async () => {
+  const t = await app.open(); const { page } = t;
+  await t.emptyModel();
+  for (const helpers of [true, false]) {
+    await page.evaluate((on) => { const s = plumb.drawings.ds.snaps; s.perp = on; s.mid = on; }, helpers);
+    for (const [x, off] of [[13, [0, 0]], [22.3, [1, 1]], [44, [2, -1]], [50.5, [0, 3]]]) {
+      await t.box(); await page.keyboard.press('Escape'); await page.keyboard.press('l');
+      await t.click(await t.modelPt(x, 0, 30));
+      const q = await t.modelPt(x, 40, 30); await t.click({ x: q.x + off[0], y: q.y + off[1] });
+      assert.equal(await t.faces(), 7, `line at x=${x} (helper snaps ${helpers ? 'on' : 'off'}) should split the top`);
+      await page.evaluate(() => { const m = plumb.model.root.mesh; m.f.clear(); m.e.clear(); m.v.clear(); });
+    }
+  }
+  assert.deepEqual(t.errors, []);
+  await page.close();
+});
+
+test('selecting that line and pressing Delete merges the face back instead of deleting it', async () => {
+  const t = await app.open(); const { page } = t;
+  await t.emptyModel(); await t.box();
+  await page.keyboard.press('l'); await t.click(await t.modelPt(20, 0, 30)); await t.click(await t.modelPt(20, 40, 30));
+  assert.equal(await t.faces(), 7);
+  await page.keyboard.press('Escape'); await page.keyboard.press(' ');
+  await t.click(await t.modelPt(20, 20, 30));
+  assert.deepEqual(await page.evaluate(() => [plumb.sel.edges.size, plumb.sel.faces.size]), [1, 0]);
+  await page.keyboard.press('Delete'); await page.waitForTimeout(200);
+  assert.equal(await t.faces(), 6);
+  assert.equal(await page.evaluate(() => plumb.model.root.mesh.e.size), 12);
+  await page.close();
+});
+
+test('⌘1–⌘7 switch to the standard views', async () => {
+  const t = await app.open(); const { page } = t;
+  await page.mouse.click(600, 400); await page.keyboard.press('Escape');
+  const expect = { 3: [0, -1, 0], 2: [0, 0, 1], 4: [1, 0, 0], 6: [-1, 0, 0], 5: [0, 1, 0], 7: [0, 0, -1] };
+  for (const [k, dir] of Object.entries(expect)) {
+    await page.keyboard.press('Meta+' + k); await page.waitForTimeout(900);
+    const d = await page.evaluate(() => { const v = plumb.view; return v.camera.position.clone().sub(v.target).normalize().toArray().map((n) => Math.round(n * 100) / 100); });
+    assert.deepEqual(d.map((n) => n + 0), dir.map((n) => n + 0), `⌘${k}`);
+  }
+  await page.close();
+});
+
+test('selection: click replaces, Shift adds and removes, a window replaces', async () => {
+  const t = await app.open(); const { page } = t;
+  await t.emptyModel();
+  await page.evaluate(() => { const V3 = plumb.view.camera.position.constructor; plumb.begin('x'); const m = plumb.model.root.mesh; for (const y of [0, 60, 120]) m.addEdge(m.addPoint(new V3(0, y, 0)), m.addPoint(new V3(100, y, 0))); plumb.changed(plumb.model.root); plumb.view.setView('top'); plumb.view.zoomExtents(); });
+  await page.waitForTimeout(900); await page.keyboard.press('Escape'); await page.keyboard.press(' ');
+  const n = () => page.evaluate(() => plumb.selCount());
+  await t.click(await t.modelPt(50, 0)); assert.equal(await n(), 1); await page.waitForTimeout(400);
+  await t.click(await t.modelPt(30, 60)); assert.equal(await n(), 1, 'a plain click replaces'); await page.waitForTimeout(400);
+  await t.click(await t.modelPt(70, 120), ['Shift']); assert.equal(await n(), 2, 'Shift adds'); await page.waitForTimeout(400);
+  await t.click(await t.modelPt(30, 60), ['Shift']); assert.equal(await n(), 1, 'Shift on a selected one removes it'); await page.waitForTimeout(400);
+  const A = await t.modelPt(0, 0), B = await t.modelPt(100, 0);
+  await t.click({ x: Math.min(A.x, B.x) - 15, y: Math.max(A.y, B.y) + 15 }); await page.waitForTimeout(300);
+  await t.click({ x: Math.max(A.x, B.x) + 15, y: Math.min(A.y, B.y) - 15 });
+  assert.equal(await n(), 1, 'a window replaces the selection');
+  await page.close();
+});
