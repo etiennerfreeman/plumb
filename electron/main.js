@@ -5,7 +5,7 @@ const fs = require('fs');
 
 // Plumb folder = the folder that contains Plumb.app
 const ROOT = path.resolve(process.execPath, '..', '..', '..', '..');
-const DIRS = { app: path.join(ROOT, 'app'), projects: path.join(ROOT, 'Projects'), library: path.join(ROOT, 'Library'), exports: path.join(ROOT, 'Exports') };
+const DIRS = { app: path.join(ROOT, 'app'), projects: path.join(ROOT, 'Projects'), library: path.join(ROOT, 'Library'), exports: path.join(ROOT, 'Exports'), backups: path.join(ROOT, 'Backups') };
 for (const d of Object.values(DIRS)) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) {} }
 const PAGE = path.join(DIRS.app, 'plumb.html');
 const RECOVERY = path.join(DIRS.projects, '.recovery.plumb');
@@ -48,13 +48,40 @@ function watch() {
 const writeAtomic = (p, data) => { const t = p + '.tmp'; fs.writeFileSync(t, data); fs.renameSync(t, p); };
 const safe = (s) => String(s || 'Untitled').replace(/[\/\\:*?"<>|]+/g, '-').trim() || 'Untitled';
 
+// ---- automatic backups ----
+// Backups/<project>/<project> 2026-10-28 14.05.33.plumb
+//  - every save first copies the version being replaced
+//  - while you work, the autosaved working copy is snapshotted every 10 minutes
+// Each project keeps its 20 newest backups, plus the newest one of each day for 30 days.
+const KEEP_RECENT = 20, KEEP_DAYS = 30, SNAP_EVERY = 10 * 60 * 1000;
+const stamp = (d = new Date()) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.${z(d.getSeconds())}`; };
+const projectName = (p, name) => safe(p ? path.basename(p).replace(/\.(plumb|json)$/i, '') : (name || 'Unsaved work').replace(/\.(plumb|json)$/i, ''));
+function backupDir(p, name) { const d = path.join(DIRS.backups, projectName(p, name)); fs.mkdirSync(d, { recursive: true }); return d; }
+function writeBackup(p, name, text, note = '') {
+  try {
+    const d = backupDir(p, name); const base = `${projectName(p, name)} ${stamp()}${note ? ' ' + note : ''}`; let f = path.join(d, base + '.plumb');
+    for (let i = 2; fs.existsSync(f); i++) f = path.join(d, `${base} (${i}).plumb`);
+    writeAtomic(f, text); prune(d); return f;
+  } catch (err) { console.error('backup failed', err); return null; }
+}
+function prune(d) {
+  let files = []; try { files = fs.readdirSync(d).filter((f) => f.endsWith('.plumb')).map((f) => ({ f, t: fs.statSync(path.join(d, f)).mtimeMs })); } catch (e) { return; }
+  files.sort((a, b) => b.t - a.t);
+  const keep = new Set(files.slice(0, KEEP_RECENT).map((x) => x.f)); const days = new Set(); const cutoff = Date.now() - KEEP_DAYS * 864e5;
+  for (const x of files) { const day = new Date(x.t).toDateString(); if (x.t >= cutoff && !days.has(day)) { days.add(day); keep.add(x.f); } }
+  for (const x of files) if (!keep.has(x.f)) { try { fs.unlinkSync(path.join(d, x.f)); } catch (e) { /* leave it */ } }
+}
+const lastSnap = new Map();
+
 ipcMain.handle('saveProject', async (e, json, name, p) => {
   if (!p) {
     const r = await dialog.showSaveDialog(win, { title: 'Save project', defaultPath: path.join(DIRS.projects, safe(name).replace(/\.plumb$/i, '') + '.plumb'), filters: [{ name: 'Plumb project', extensions: ['plumb'] }] });
     if (r.canceled || !r.filePath) return null;
     p = r.filePath;
   }
-  writeAtomic(p, json);
+  // keep the version this save replaces
+  try { if (fs.existsSync(p)) { const old = fs.readFileSync(p, 'utf8'); if (old !== json) writeBackup(p, name, old); } } catch (err) { console.error(err); }
+  writeAtomic(p, json); lastSnap.set(p, Date.now());
   return { path: p, name: path.basename(p) };
 });
 ipcMain.handle('openProject', async () => {
@@ -70,7 +97,14 @@ ipcMain.handle('saveFile', async (e, filename, bytes, kind) => {
   fs.writeFileSync(r.filePath, Buffer.from(bytes));
   return { path: r.filePath, name: path.basename(r.filePath) };
 });
-ipcMain.handle('writeRecovery', async (e, json, p) => { writeAtomic(RECOVERY, JSON.stringify({ path: p || null, text: json })); return true; });
+ipcMain.handle('writeRecovery', async (e, json, p) => {
+  writeAtomic(RECOVERY, JSON.stringify({ path: p || null, text: json }));
+  // snapshot the working copy now and then, so unsaved work has backups too
+  const key = p || '(unsaved)'; const now = Date.now();
+  if (!lastSnap.has(key)) lastSnap.set(key, now);
+  else if (now - lastSnap.get(key) >= SNAP_EVERY) { lastSnap.set(key, now); let nm = null; try { nm = JSON.parse(json)?.settings?.name || null; } catch (err) { /* ignore */ } writeBackup(p, nm, json, 'autosave'); }
+  return true;
+});
 ipcMain.on('readRecoverySync', (e) => {
   try { const o = JSON.parse(fs.readFileSync(RECOVERY, 'utf8')); e.returnValue = o && o.text ? o : null; } catch (err) { e.returnValue = null; }
 });
@@ -93,6 +127,7 @@ function menu() {
       { label: 'Save As…', accelerator: 'Shift+Cmd+S', click: send('saveas') },
       { type: 'separator' },
       { label: 'Show Plumb Folder', click: () => shell.openPath(ROOT) },
+      { label: 'Show Backups', click: () => { fs.mkdirSync(DIRS.backups, { recursive: true }); shell.openPath(DIRS.backups); } },
       { type: 'separator' }, { role: 'close' },
     ] },
     { role: 'editMenu' },
