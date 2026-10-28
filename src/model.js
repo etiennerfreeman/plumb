@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { MeshData } from './mesh.js';
 import { MATERIAL_PRESETS } from './textures.js';
+import { FORMAT, upgradeProject } from './fileformat.js';
 
 let uid = 1;
 let gen = 1; // geometry generation counter: every change gets a fresh, never-reused number
@@ -135,7 +136,7 @@ export class Model {
   // ---------- undo ----------
   serialize(geoOnly = false) {
     return {
-      app: 'plumb', format: 1,
+      app: 'plumb', format: FORMAT,
       defs: [...this.defs.values()].map((d) => ({ id: d.id, kind: d.kind, name: d.name, drawing: d.drawing, plant: d.plant, lib: d.lib, mesh: d.mesh.toJSON(), insts: d.insts.map((i) => ({ id: i.id, def: i.def, m: i.m.toArray(), name: i.name, hidden: i.hidden, mat: i.mat, dsheets: i.dsheets, fade: i.fade, castShadow: i.castShadow, receiveShadow: i.receiveShadow, dstyle: i.dstyle, plants3d: i.plants3d })) })),
       materials: [...this.materials.values()].filter((m) => !m.preset || m.edited).map((m) => ({ ...m })),
       guides: this.guides.map((g) => ({ type: g.type, p: g.p.toArray(), d: g.d ? g.d.toArray() : null })),
@@ -150,7 +151,9 @@ export class Model {
       models: geoOnly ? undefined : this.models.map((m) => ({ id: m.id, name: m.name, geo: m.geo, thumb: m.thumb || null })), activeModel: this.activeModel,
     };
   }
+  // j: a parsed project file of any supported format (older ones are upgraded first; see fileformat.js)
   load(j, keepHistory = false) {
+    const up = upgradeProject(j); j = up.j; this.loadedFrom = up.from;
     const undo = this.undoStack, redo = this.redoStack;
     this.defs = new Map();
     for (const d of j.defs) {

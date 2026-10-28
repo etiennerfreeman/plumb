@@ -1,0 +1,47 @@
+// Project file format: a version number in every saved file, and a chain of upgrades so files
+// saved by older versions of Plumb keep opening as the format grows (estimates, tasks, invoices…).
+//
+// To change the format:
+//   1. bump FORMAT
+//   2. add MIGRATIONS[old] = (j) => { …change j in place… } that turns a format-`old` file into `old + 1`
+//   3. add a test in test/unit/fileformat.test.mjs with a small file in the old shape
+// Migrations only ever move forward one step, and must work on files that are missing optional parts.
+
+export const FORMAT = 2;
+
+const arr = (v) => (Array.isArray(v) ? v : []);
+
+export const MIGRATIONS = {
+  // 1 → 2: the first numbered format. Older files could lack whole sections (models, drawings, sheets,
+  // symbols…) depending on when they were saved; fill in the empty defaults so every later step can rely on them.
+  1: (j) => {
+    j.defs = arr(j.defs);
+    if (!j.defs.some((d) => d.id === 'root')) j.defs.unshift({ id: 'root', kind: 'model', name: 'Model', mesh: { v: [], e: [], f: [] }, insts: [] });
+    for (const d of j.defs) { d.insts = arr(d.insts); }
+    j.materials = arr(j.materials); j.guides = arr(j.guides); j.dims = arr(j.dims); j.scenes = arr(j.scenes);
+    j.settings = j.settings && typeof j.settings === 'object' ? j.settings : {};
+    j.drawings = arr(j.drawings); j.plants = arr(j.plants); j.sections = arr(j.sections);
+    j.symbols = j.symbols && typeof j.symbols === 'object' ? j.symbols : {};
+    if (j.doc === undefined) j.doc = null;
+    j.models = arr(j.models);
+    if (!j.models.length) j.models = [{ id: 'm1', name: j.settings.name || 'Model', geo: null, thumb: null }];
+    if (!j.models.some((m) => m.id === j.activeModel)) j.activeModel = j.models[0].id;
+  },
+};
+
+export class NewerFileError extends Error {
+  constructor(v) { super(`This project was saved by a newer version of Plumb (file format ${v}; this version reads up to ${FORMAT}). Update Plumb to open it.`); this.format = v; }
+}
+
+// Upgrade a parsed project file to the current format. Returns { j, from } (from = the file's original format).
+// Throws for non-Plumb files and for files from a newer Plumb (opening those could silently drop their data).
+export function upgradeProject(j) {
+  if (!j || typeof j !== 'object' || j.app !== 'plumb') throw new Error('not a Plumb project');
+  const from = Number.isInteger(j.format) && j.format > 0 ? j.format : 1;
+  if (from > FORMAT) throw new NewerFileError(from);
+  for (let v = from; v < FORMAT; v++) {
+    const step = MIGRATIONS[v]; if (!step) throw new Error(`no upgrade from file format ${v}`);
+    step(j); j.format = v + 1;
+  }
+  return { j, from };
+}

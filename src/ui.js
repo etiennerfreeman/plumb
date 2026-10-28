@@ -1,4 +1,5 @@
 // DOM user interface: tool palette, tray panels, status bar, measurements box, menus.
+import { FORMAT, NewerFileError } from './fileformat.js';
 import * as THREE from 'three';
 import { sendMenu } from './sendto.js';
 import { pickCADFile, importCADFile, exportDXF } from './cad/ui.js';
@@ -359,12 +360,14 @@ export class UI {
     try {
       const j = JSON.parse(text);
       if (j.app !== 'plumb') throw new Error('not a Plumb file');
+      if (j.format > FORMAT) throw new NewerFileError(j.format);
       this.setMode('model');
       this.app.model.load(j); if (!j.settings?.name) this.app.model.settings.name = fname.replace(/\.(json|plumb)$/i, '');
       this.app.filePath = path; this.app.dirty = false;
-      this.app.ctxPath = []; this.app.clearSel(false); this.app.reloadFromModel(); this.app.view.zoomExtents(); this.toast(`Opened ${fname}`); this.autosave(); this.syncNative();
-    } catch (err) { this.toast('That file isn’t a Plumb project (.plumb or .json saved from Plumb).', 4000); }
+      this.app.ctxPath = []; this.app.clearSel(false); this.app.reloadFromModel(); this.app.view.zoomExtents(); this.toast(this.openedMsg(fname)); this.autosave(); this.syncNative();
+    } catch (err) { this.toast(err instanceof NewerFileError ? err.message : 'That file isn’t a Plumb project (.plumb or .json saved from Plumb).', 6000); }
   }
+  openedMsg(fname) { const from = this.app.model.loadedFrom; return from && from < FORMAT ? `Opened ${fname}. It was saved by an older Plumb; it’s upgraded now, and saving writes the new format.` : `Opened ${fname}`; }
   syncNative() { if (native) native.setTitle?.(this.docName(), this.app.filePath || null); }
   readFile(f) {
     if (!f) return;
@@ -373,10 +376,11 @@ export class UI {
       try {
         const j = JSON.parse(r.result);
         if (j.app !== 'plumb') throw new Error('not a Plumb file');
+        if (j.format > FORMAT) throw new NewerFileError(j.format);
         this.setMode('model');
-        this.app.model.load(j); if (!j.settings?.name) this.app.model.settings.name = f.name.replace(/\.json$/i, '');
-        this.app.ctxPath = []; this.app.clearSel(false); this.app.reloadFromModel(); this.app.view.zoomExtents(); this.toast(`Opened ${f.name}`); this.autosave();
-      } catch (err) { this.toast('That file isn’t a Plumb model (.json saved from Plumb).', 4000); }
+        this.app.model.load(j); if (!j.settings?.name) this.app.model.settings.name = f.name.replace(/\.(json|plumb)$/i, '');
+        this.app.ctxPath = []; this.app.clearSel(false); this.app.reloadFromModel(); this.app.view.zoomExtents(); this.toast(this.openedMsg(f.name)); this.autosave();
+      } catch (err) { this.toast(err instanceof NewerFileError ? err.message : 'That file isn’t a Plumb project (.plumb or .json saved from Plumb).', 6000); }
     };
     r.readAsText(f);
   }
@@ -438,7 +442,7 @@ export class UI {
     if (c === 'save') this.save(); else if (c === 'saveas') this.save(true); else if (c === 'open') this.open();
     else if (c === 'new') this.confirm('Start a new project?', 'The current project will be cleared. Save it first if you want to keep it.', 'Start new', () => { this.app.newModel(); this.app.filePath = null; this.syncNative(); });
   }
-  autosave(now = false) {
+  autosave(now = false) { if (this.recoveryBlocked) return; // the working copy on disk is from a newer Plumb: never overwrite it
     if (now) { const json = JSON.stringify(this.app.model.serialize()); if (native) return native.writeRecovery(json, this.app.filePath || null); try { localStorage.setItem('plumb-autosave', json); } catch (e) {} return; }
     clearTimeout(this._th); this._th = setTimeout(() => { if (this.app.mode === 'model' && !this.app.tool.busy) { this.app.captureThumb(); this.renderModelStrip(); } }, 1500);
     clearTimeout(this._as);
