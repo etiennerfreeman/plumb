@@ -1,0 +1,14 @@
+# dependencies
+node_modules/
+
+# build output (rebuilt by `npm run build`)
+dist/
+test/index.html
+
+# test artifacts
+test-results/
+
+# editor / OS
+.DS_Store
+*.swp
+*.tmp

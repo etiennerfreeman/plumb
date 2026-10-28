@@ -1,0 +1,13 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('plumbNative', {
+  saveProject: (json, name, path) => ipcRenderer.invoke('saveProject', json, name, path || null),
+  openProject: () => ipcRenderer.invoke('openProject'),
+  saveFile: (filename, bytes, kind) => ipcRenderer.invoke('saveFile', filename, bytes, kind),
+  writeRecovery: (json, path) => ipcRenderer.invoke('writeRecovery', json, path || null),
+  readRecoverySync: () => ipcRenderer.sendSync('readRecoverySync'),
+  setTitle: (name, path) => ipcRenderer.send('setTitle', name, path || ''),
+  showFolder: (which) => ipcRenderer.invoke('showFolder', which),
+  readLibrary: (file) => ipcRenderer.invoke('readLibrary', file),
+  writeLibrary: (file, text) => ipcRenderer.invoke('writeLibrary', file, text),
+  paths: () => ipcRenderer.invoke('paths'),
+});

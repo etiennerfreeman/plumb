@@ -1,0 +1,24 @@
+{
+  "name": "plumb",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/architects-daughter": "^5.0.8",
+    "@fontsource/ibm-plex-sans": "^5.0.8",
+    "@fontsource/libre-baskerville": "^5.0.8",
+    "@fontsource/oswald": "^5.0.8",
+    "@mlightcad/dxf-json": "^1.2.8",
+    "@mlightcad/libredwg-web": "^0.8.2",
+    "esbuild": "^0.20.2",
+    "jspdf": "^2.5.1",
+    "playwright-core": "^1.64.0",
+    "three": "^0.160.0"
+  }
+}
