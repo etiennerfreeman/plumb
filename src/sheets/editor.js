@@ -979,7 +979,7 @@ export class Sheets {
       $('tb-pick').onchange = (e) => {
         const v = e.target.value; if (!v) return;
         const t = v.startsWith('s:') ? STARTERS[v.slice(2)] : this.library()[+v.slice(2)].tpl;
-        this.begin('Change title block'); doc.template = instantiateTemplate(t); if (this.tplMode) this.loadTpl(); this.sel.clear(); this.done(true);
+        this.begin('Change title block'); this.doc.template = instantiateTemplate(t); if (this.tplMode) this.loadTpl(); this.sel.clear(); this.done(true);
       };
       $('tb-edit').onclick = () => (this.tplMode ? this.exitTpl() : this.enterTpl());
       $('tb-save').onclick = () => this.saveToLibrary();
@@ -989,7 +989,7 @@ export class Sheets {
       info.innerHTML = `<div class="kv">${INFO_FIELDS.map(([k, l]) => this.row(l, `<input type="text" data-info="${k}" placeholder="${k === 'date' ? 'Today' : ''}">`)).join('')}</div><div class="empty">These fill the {Fields} in your title block and text.</div>`;
       info.querySelectorAll('[data-info]').forEach((inp) => {
         inp.addEventListener('keydown', (e) => e.stopPropagation());
-        inp.addEventListener('input', () => { if (!this._infoEdit) { this.begin('Project info'); this._infoEdit = true; } doc.info[inp.dataset.info] = inp.value; this.ui.autosave(); this.render(); clearTimeout(this._infoT); this._infoT = setTimeout(() => { this._infoEdit = false; this.doc.pages.forEach((_, i) => this.renderThumb(i)); }, 600); });
+        inp.addEventListener('input', () => { if (!this._infoEdit) { this.begin('Project info'); this._infoEdit = true; } this.doc.info[inp.dataset.info] = inp.value; this.ui.autosave(); this.render(); clearTimeout(this._infoT); this._infoT = setTimeout(() => { this._infoEdit = false; this.doc.pages.forEach((_, i) => this.renderThumb(i)); }, 600); });
       });
     }
     info.querySelectorAll('[data-info]').forEach((inp) => { if (document.activeElement !== inp) inp.value = doc.info[inp.dataset.info] || ''; });
@@ -997,7 +997,7 @@ export class Sheets {
     if (ex.dataset.dpi !== String(doc.settings.dpi)) {
       ex.dataset.dpi = doc.settings.dpi;
       ex.innerHTML = `<div class="kv">${this.row('Quality', `<select id="ex-dpi">${DPI.map(([v, l]) => `<option value="${v}" ${doc.settings.dpi === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}</div><div class="row"><button class="btn primary" id="ex-pdf">Export PDF (all sheets)</button><button class="btn" id="ex-png">PNG of this sheet</button></div>`;
-      $('ex-dpi').onchange = (e) => { doc.settings.dpi = +e.target.value; this.ui.autosave(); };
+      $('ex-dpi').onchange = (e) => { this.doc.settings.dpi = +e.target.value; this.ui.autosave(); };
       $('ex-pdf').onclick = () => this.exportPDF(); $('ex-png').onclick = () => this.exportPNG();
     }
   }
