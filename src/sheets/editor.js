@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PAPER, pageSize, SCALES, scaleLabel, FONTS, TEXT_STYLES, FIELDS, INFO_FIELDS, sid, resolveFields, layoutText, textStyleOf,
   STARTERS, instantiateTemplate, tplToPage, pageToTpl, newDoc, newPage, contentBox, itemBox } from './doc.js';
-import { SvgPainter, paintItem, itemBounds, usedMaterials, dimGeom, dimDirFor } from './paint.js';
+import { SvgPainter, paintItem, itemBounds, usedMaterials, dimGeom, dimDirFor, dimLabel, dimIsOverridden } from './paint.js';
 import { viewModel, scenesOfModel } from './views.js';
 import { ViewCache, Projector, viewCam, sceneOf, dimValue, frameOf, topObjects, pickViewObject } from './views.js';
 import { STYLES } from '../view.js';
@@ -31,12 +31,12 @@ const SICONS = {
 };
 const TOOLS = [['select', 'Select', 'Space'], ['view', 'View', 'W'], ['drawing', 'Drawing (vector, to scale)', 'G'], ['text', 'Text', 'T'], ['label', 'Label', 'L'], ['dimension', 'Dimension', 'D'], ['rect', 'Rectangle', 'R'], ['line', 'Line', 'N'], ['image', 'Image', 'I'], ['symbol', 'Legend, north arrow, scale bar', '']];
 const HINTS = {
-  select: 'Click to select, drag to move. Double-click a view to orbit or pan it, a text to edit it, the title block to edit the template.',
+  select: 'Click to select, drag to move. Double-click a view to orbit or pan it, a text or dimension to edit it, the title block to edit the template.',
   view: 'Drag a frame for a model view (or click for a default size). Pick its scene, style and scale in the panel.',
   drawing: 'Drag a frame for one of your 2D drawings. It prints as sharp vector line work at the scale you pick.',
   text: 'Click to type, or drag to set a text width.',
   label: 'Click the point to label (it snaps to the model inside views), then click where the text goes.',
-  dimension: 'Click two points (they snap to the model inside views), then click to place the dimension line.',
+  dimension: 'Click two points (they snap to the model inside views), then click to place the dimension line: above or below for horizontal, beside for vertical, past a corner for aligned. Double-click a dimension to edit its text.',
   rect: 'Drag to draw a rectangle. Use it for panels, color blocks and borders.',
   line: 'Drag to draw a line. Hold Shift for 45° steps.',
   image: 'Click where the image goes, then choose a file (logo, photo, inspiration image).',
@@ -187,7 +187,7 @@ export class Sheets {
     const page = this.page(); const idx = this.pageIdx; const { w, h } = pageSize(page); const z = this.z;
     const C = this.ctx(page, idx, { prio: 2 }); this._C = C;
     const P = new SvgPainter();
-    this.paintPage(P, page, idx, C, { tplItems: this.tplMode ? this.tplItems : undefined, fadePage: this.tplMode, skip: this.editing?.id });
+    this.paintPage(P, page, idx, C, { tplItems: this.tplMode ? this.tplItems : undefined, fadePage: this.tplMode, skip: this.editing?.dim ? null : this.editing?.id });
     const svg = `<svg class="sheet-page" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w * z}" height="${h * z}">${P.toString()}<g class="ov">${this.overlay(C)}</g></svg>`;
     if (!this.svgHost) { this.svgHost = document.createElement('div'); this.stage.appendChild(this.svgHost); }
     this.svgHost.innerHTML = svg; this.svg = this.svgHost.firstChild;
@@ -287,7 +287,7 @@ export class Sheets {
     $('sheet-tools').innerHTML = TOOLS.map(([id, name, key]) => `<button class="tool" data-stool="${id}" title="${name}${key ? ' (' + key + ')' : ''}" aria-label="${name}">${SICONS[id]}${key && key.length === 1 ? `<kbd>${key}</kbd>` : ''}</button>`).join('');
   }
   setTool(t) {
-    this.endEdit(); this.tool = t; this.toolState = null; this.preview = null; this.snapMark = null; this.adjust = null; this.cross = null; this.stage.style.cursor = '';
+    this.endEdit(); this.tool = t; this.toolState = null; this.preview = null; this.snapMark = null; this.adjust = null; this.cross = null; this.stage.style.cursor = ''; this._lastDown = null;
     document.querySelectorAll('[data-stool]').forEach((b) => b.classList.toggle('on', b.dataset.stool === t));
     this.root.dataset.tool = t;
     $('hint').textContent = HINTS[t] || '';
@@ -367,7 +367,7 @@ export class Sheets {
     else if (it.type === 'label') { const a = this.anchorPoint(this.page(), it.pts[0]); add('a', a.x, a.y); add('e', it.pts[1].x, it.pts[1].y); }
     else if (it.type === 'dim') {
       const a = this.anchorPoint(this.page(), it.a), c = this.anchorPoint(this.page(), it.b); add('a', a.x, a.y); add('b', c.x, c.y);
-      const g = dimGeom(a, c, it.dir, it.off ?? 0.3); if (g) add('off', (g.A2.x + g.B2.x) / 2, (g.A2.y + g.B2.y) / 2);
+      const L = dimLabel(it, a, c, this._C); if (L) { const g = L.g; const t = (it.tpos ?? 0.5) < 0.5 ? 0.75 : 0.25; add('off', g.A2.x + (g.B2.x - g.A2.x) * t, g.A2.y + (g.B2.y - g.A2.y) * t); add('txt', L.cx, L.cy); }
     }
     return hs;
   }
@@ -390,8 +390,8 @@ export class Sheets {
     this.endEdit();
     const p = this.pt(e); this.stage.setPointerCapture(e.pointerId);
     this.downAt = p; this.downEv = e; this.moved = false;
-    { const now = performance.now(), L = this._lastDown; this._lastDown = { t: now, x: e.clientX, y: e.clientY };
-      if (this.tool === 'select' && L && now - L.t < 450 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < 6) { this._lastDown = null; this._dblAt = now; this.drag = null; this.band = null; this.downAt = null; this.dbl(e); return; } }
+    { const now = performance.now(), L = this._lastDown; this._lastDown = { t: now, x: e.clientX, y: e.clientY, tool: this.tool };
+      if (this.tool === 'select' && L && L.tool === 'select' && now - L.t < 450 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < 6) { this._lastDown = null; this._dblAt = now; this.drag = null; this.band = null; this.downAt = null; this._pendingDbl = e; return; } }
     if (this.adjust) {
       const v = this.byId(this.adjust.id);
       if (v && this.inBox(p, v)) { this.adjust.dragging = { last: { x: e.clientX, y: e.clientY }, pan: e.shiftKey || e.button === 1, started: false }; return; }
@@ -474,6 +474,8 @@ export class Sheets {
     }
   }
   up(e) {
+    // a double-click acts on release, so the button-up doesn't pull focus out of an editor it just opened
+    if (this._pendingDbl) { const ev = this._pendingDbl; this._pendingDbl = null; this.dbl(ev); return; }
     const p = this.pt(e); const D = this.drag; this.drag = null; this.guides = null;
     if (this.adjust?.dragging) { this.adjust.dragging = null; this.done(true); this.downAt = null; return; }
     if (this.band) {
@@ -514,6 +516,7 @@ export class Sheets {
     const p = this.pt(e);
     const it = this.hit(p);
     if (it && (it.type === 'text' || it.type === 'label')) { this.editText(it); return; }
+    if (it && it.type === 'dim') { this.editDim(it); return; }
     if (it && it.type === 'drawing' && !this.tplMode) { this.adjust = { id: it.id }; this.sel = new Set([it.id]); this.render(true); this.ui.toast('Drag to slide the drawing inside its frame. Esc when done.'); return; }
     if (it && it.type === 'view' && !this.tplMode) { this.adjust = { id: it.id }; this.sel = new Set([it.id]); this.render(true); this.ui.toast(it.scale ? 'Drag to pan this view. The scale is fixed; change it in the panel.' : 'Drag to orbit, Shift-drag to pan, scroll to zoom. Esc when done.'); return; }
     if (!it && !this.tplMode && this.page().showTB !== false && this.hitTpl(p)) { this.enterTpl(); return; }
@@ -555,6 +558,11 @@ export class Sheets {
     const it = D.it, o = D.orig, k = D.h;
     if (k === 'p0' || k === 'p1') { const i = k === 'p0' ? 0 : 1; const other = it.pts[1 - i]; it.pts[i] = e.shiftKey ? snap45(other, p) : { x: p.x, y: p.y }; return; }
     if (it.type === 'label') { if (k === 'a') { const s = this.snapAt(p); this.snapMark = s; it.pts[0] = this.anchorFrom(p, s); } else it.pts[1] = { x: p.x, y: p.y }; return; }
+    if (it.type === 'dim' && k === 'txt') { // slide the text along the dimension line (past the ends too, like LayOut)
+      const a = this.anchorPoint(this.page(), it.a), c = this.anchorPoint(this.page(), it.b); const g = dimGeom(a, c, it.dir, it.off ?? 0.3); if (!g) return;
+      const L2 = (g.B2.x - g.A2.x) ** 2 + (g.B2.y - g.A2.y) ** 2 || 1; let t = ((p.x - g.A2.x) * (g.B2.x - g.A2.x) + (p.y - g.A2.y) * (g.B2.y - g.A2.y)) / L2;
+      if (Math.abs(t - 0.5) < 0.04) t = 0.5; it.tpos = Math.max(-1.5, Math.min(2.5, t)); return;
+    }
     if (it.type === 'dim') { if (k === 'off') it.off = this.offsetFor(it.a, it.b, p, it.dir); else { const s = this.snapAt(p); this.snapMark = s; it[k] = this.anchorFrom(p, s); } return; }
     const b = it.type === 'view' || it.type === 'drawing' ? { x: o.x, y: o.y, w: o.w, h: o.h } : D.b0;
     let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
@@ -724,8 +732,30 @@ export class Sheets {
     this.render(true);
     requestAnimationFrame(() => { ta.focus(); grow(); ta.select(); });
   }
+  // edit a dimension's text in place, like LayOut: "<>" is the measured length; type around it, or replace it
+  editDim(it) {
+    this.endEdit();
+    const a = this.anchorPoint(this.page(), it.a), b = this.anchorPoint(this.page(), it.b); const L = dimLabel(it, a, b, this._C || this.ctx(this.page(), this.pageIdx)); if (!L) return;
+    const z = this.z; const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'sheet-edit dim-edit'; inp.spellcheck = false;
+    inp.value = it.text && it.text.trim() ? it.text : '<>';
+    const fs = Math.max(13, L.size * z); const w = Math.max(140, (Math.max(L.text.length, (it.text || '<>').length) + 8) * fs * 0.6);
+    Object.assign(inp.style, { left: (L.cx * z - w / 2) + 'px', top: (L.cy * z - fs * 0.9) + 'px', width: w + 'px', height: fs * 1.8 + 'px', font: `400 ${fs}px ${FONTS[it.font || 'sans']?.css || 'sans-serif'}`, textAlign: 'center', transform: `rotate(${L.ang}deg)`, transformOrigin: '50% 50%', color: it.color || '#222', padding: '0 4px' });
+    inp.title = '<> is the measured length. Type before or after it (e.g. "<> TYP."), or replace it with your own text. Enter to finish, Esc to cancel.';
+    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); this.endEdit(); } if (e.key === 'Escape') { e.preventDefault(); inp.value = this.editing?.orig ?? ''; this.editing.cancel = true; this.endEdit(); } });
+    inp.addEventListener('blur', () => setTimeout(() => { if (this.editing?.ta === inp && document.activeElement !== inp) this.endEdit(); }, 120));
+    this.editing = { id: it.id, ta: inp, isNew: false, orig: it.text || '', dim: true };
+    this.begin('Edit dimension text'); this.sel = new Set([it.id]);
+    this.render(true); this.ui.status?.();
+    $('hint').textContent = '<> is the measured length: type around it ("<> TYP.", "≈ <>"), or replace it with your own text. Enter to finish, Esc to cancel.';
+    requestAnimationFrame(() => { inp.focus(); const i = inp.value.indexOf('<>'); if (i >= 0) inp.setSelectionRange(i + 2, i + 2); else inp.select(); });
+  }
   endEdit() {
     const E = this.editing; if (!E) return; this.editing = null;
+    if (E.dim) {
+      const it = this.byId(E.id);
+      if (it) { const v = E.cancel ? E.orig : E.ta.value; it.text = !v.trim() || v.trim() === '<>' ? '' : v; if ((it.text || '') === (E.orig || '')) this.model.dropCheckpoint(); }
+      E.ta.remove(); $('hint').textContent = HINTS[this.tool] || ''; this.done(true); this.renderPanel?.(); return;
+    }
     const it = this.byId(E.id);
     if (it) {
       it.text = E.ta.value;
@@ -890,7 +920,7 @@ export class Sheets {
       }
       case 'text': h = `<div class="kv">${this.textProps(it)}${this.row('Width', `<select data-wrap><option value="auto" ${!it.w ? 'selected' : ''}>Fit text</option><option value="fixed" ${it.w ? 'selected' : ''}>Wrap at box width</option></select>`)}</div>`; break;
       case 'label': h = `<div class="kv">${this.textProps(it, false)}${this.row('Pointer', this.sel_('head', [['arrow', 'Arrow'], ['dot', 'Dot']], it.head || 'arrow'))}</div>`; break;
-      case 'dim': h = `<div class="kv">${this.row('Measure', this.sel_('dir', [['aligned', 'Point to point (aligned)'], ['h', 'Horizontal distance'], ['v', 'Vertical distance']], it.dir || 'aligned'))}${this.row('Text', `<input type="text" data-prop="text" value="${esc(it.text || '')}" placeholder="Measured value">`)}${this.row('Size (pt)', `<input type="number" data-prop="size" data-num="1" min="4" max="72" step="0.5" value="${it.size || 8}">`)}${this.row('Ends', this.sel_('head', [['tick', 'Ticks'], ['arrow', 'Arrows']], it.head || 'tick'))}${this.row('Color', `<input type="color" data-prop="color" value="${it.color || '#222222'}">`)}</div><div class="empty">${it.a.view && it.b.view ? 'Attached to the model: it updates when the model changes.' : 'Not attached to the model. Drag an end onto a model point inside a view to attach it.'}</div>`; break;
+      case 'dim': h = `<div class="kv">${this.row('Measure', this.sel_('dir', [['aligned', 'Point to point (aligned)'], ['h', 'Horizontal distance'], ['v', 'Vertical distance']], it.dir || 'aligned'))}${this.row('Text', `<input type="text" data-prop="text" value="${esc(it.text || '<>')}" placeholder="<>" title="<> is the measured length">`)}${this.row('Size (pt)', `<input type="number" data-prop="size" data-num="1" min="4" max="72" step="0.5" value="${it.size || 8}">`)}${this.row('Ends', this.sel_('head', [['tick', 'Ticks'], ['arrow', 'Arrows']], it.head || 'tick'))}${this.row('Color', `<input type="color" data-prop="color" value="${it.color || '#222222'}">`)}</div><div class="empty">${dimIsOverridden(it.text) ? '<b>Custom text:</b> this dimension shows your text, not the measured length, so it won’t update. Put <> back in the text to measure again.' : it.a.view && it.b.view ? 'Attached to the model: it updates when the model changes.' : 'Not attached to the model. Drag an end onto a model point inside a view to attach it.'} Double-click the dimension to edit its text; <> is the measured length.</div>`; break;
       case 'rect': h = `<div class="kv">${this.row('Fill', `<div class="row"><input type="color" data-prop="fill" value="${it.fill || '#ffffff'}"><label class="check"><input type="checkbox" data-nofill ${!it.fill ? 'checked' : ''}> None</label></div>`)}${this.row('Outline', `<div class="row"><input type="color" data-prop="stroke" value="${it.stroke || '#2a2c2b'}"><label class="check"><input type="checkbox" data-nostroke ${!it.stroke ? 'checked' : ''}> None</label></div>`)}${this.row('Outline (pt)', `<input type="number" data-prop="sw" data-num="1" min="0.1" max="20" step="0.25" value="${it.sw ?? 0.75}">`)}${this.row('Corners', `<input type="range" data-prop="radius" data-num="1" min="0" max="1" step="0.02" value="${it.radius || 0}">`)}${this.row('Opacity', `<input type="range" data-prop="opacity" data-num="1" min="0.05" max="1" step="0.05" value="${it.opacity ?? 1}">`)}</div>`; break;
       case 'line': h = `<div class="kv">${this.row('Color', `<input type="color" data-prop="stroke" value="${it.stroke || '#2a2c2b'}">`)}${this.row('Weight (pt)', `<input type="number" data-prop="sw" data-num="1" min="0.1" max="20" step="0.25" value="${it.sw ?? 1}">`)}${this.row('Arrows', this.sel_('arrow', [['none', 'None'], ['end', 'At end'], ['both', 'Both ends']], it.arrow || 'none'))}</div><label class="check"><input type="checkbox" data-prop="dash" ${it.dash ? 'checked' : ''}> Dashed</label>`; break;
       case 'image': h = `<div class="kv">${this.row('Opacity', `<input type="range" data-prop="opacity" data-num="1" min="0.05" max="1" step="0.05" value="${it.opacity ?? 1}">`)}</div><div class="row"><button class="btn" data-cmd="replace">Replace image…</button></div><div class="empty">Drag a corner to resize; it keeps its proportions. Hold Shift to stretch.</div>`; break;

@@ -240,12 +240,9 @@ export function paintItem(P, it, C) {
       P.poly([{ x: A2.x - ux * 0.06, y: A2.y - uy * 0.06 }, { x: B2.x + ux * 0.06, y: B2.y + uy * 0.06 }], { stroke: col, sw });
       if (it.head === 'arrow') { arrowHead(P, A2, B2, 0.08, col); arrowHead(P, B2, A2, 0.08, col); }
       else { const t = 0.055; for (const p of [A2, B2]) P.poly([{ x: p.x - (ux + nx) * t, y: p.y - (uy + ny) * t }, { x: p.x + (ux + nx) * t, y: p.y + (uy + ny) * t }], { stroke: col, sw: sw * 2.2 }); }
-      let ang = (Math.atan2(dy, dx) * 180) / Math.PI; let tn = { x: nx, y: ny };
-      if (ang > 90 || ang <= -90) { ang += ang > 0 ? -180 : 180; }
-      // keep text on the outside of the dimension line, reading upward
-      const up = ny < 0 || (Math.abs(ny) < 1e-6 && nx < 0) ? 1 : -1; tn = { x: nx * up, y: ny * up };
-      const size = (it.size || 8) / 72; const m = { x: (A2.x + B2.x) / 2 + tn.x * size * 0.35, y: (A2.y + B2.y) / 2 + tn.y * size * 0.35 };
-      P.text(it.text ? C.resolve(it.text) : C.dimValue(it, a, b), m.x, m.y, { font: it.font || 'sans', size, color: col, align: 'center', angle: ang });
+      void dx; void dy;
+      const L = dimLabel(it, a, b, C); if (!L) break;
+      P.text(L.text, L.x, L.y, { font: it.font || 'sans', size: L.size, color: col, align: 'center', angle: L.ang });
       break;
     }
     case 'plants': {
@@ -328,6 +325,23 @@ export function dimGeom(a, b, dir, off = 0.3) {
   const A2 = { x: a.x + n.x * off, y: a.y + n.y * off }, B2 = { x: b.x + n.x * offB, y: b.y + n.y * offB };
   return { u, n, A2, B2, offA: off, offB, len: Math.abs(dx * u.x + dy * u.y) };
 }
+// what a dimension says, like LayOut: "<>" stands for the measured length, so "<> TYP." or "≈ <>"
+// keep measuring; text without "<>" replaces the measurement (it stops updating). Empty = just the measurement.
+export function dimText(raw, measured) { if (!raw || raw.trim() === '<>') return measured; return raw.replace(/<>/g, measured); }
+export const dimIsOverridden = (raw) => !!raw && raw.trim() !== '' && !raw.includes('<>');
+// where the text sits: on the outside of the dimension line, reading upward; tpos slides it along the line (0.5 = middle)
+export function dimLabel(it, a, b, C) {
+  const g = dimGeom(a, b, it.dir, it.off ?? 0.3); if (!g || g.len < 1e-4) return null;
+  const nx = g.n.x, ny = g.n.y; let ang = (Math.atan2(g.u.y, g.u.x) * 180) / Math.PI;
+  if (ang > 90 || ang <= -90) ang += ang > 0 ? -180 : 180;
+  const up = ny < 0 || (Math.abs(ny) < 1e-6 && nx < 0) ? 1 : -1; const tn = { x: nx * up, y: ny * up };
+  const size = (it.size || 8) / 72; const t = it.tpos ?? 0.5;
+  const mx = g.A2.x + (g.B2.x - g.A2.x) * t, my = g.A2.y + (g.B2.y - g.A2.y) * t;
+  const measured = C ? C.dimValue(it, a, b) : '';
+  const text = C ? C.resolve(dimText(it.text, measured)) : '';
+  return { x: mx + tn.x * size * 0.35, y: my + tn.y * size * 0.35, cx: mx + tn.x * size * 0.75, cy: my + tn.y * size * 0.75, ang, size, text, measured, g };
+}
+
 // which kind of dimension the cursor asks for, like AutoCAD's DIMLINEAR: above or below the two points → horizontal,
 // beside them → vertical, out past a corner (the aligned side) → point to point
 export function dimDirFor(a, b, p) {

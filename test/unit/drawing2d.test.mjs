@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../../src/drawings/geom.js';
-import { dimGeom, dimDirFor } from '../../src/sheets/paint.js';
+import { dimGeom, dimDirFor, dimText, dimIsOverridden } from '../../src/sheets/paint.js';
 
 const line = (ax, ay, bx, by) => ({ t: 'line', a: G.P(ax, ay), b: G.P(bx, by), sheet: 's' });
 
@@ -44,4 +44,15 @@ test('Sheets dimensions: cursor position picks the kind, like DIMLINEAR', () => 
   assert.equal(dimDirFor(a, b, { x: 7, y: 4.5 }), 'v'); // right
   assert.equal(dimDirFor(a, b, { x: 2.5, y: 2.4 }), 'aligned'); // past a corner
   assert.equal(dimDirFor({ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 2, y: -1 }), 'aligned'); // already horizontal
+});
+
+test('Sheets dimension text: <> is the measured length, like LayOut', () => {
+  assert.equal(dimText('', '3′-4″'), '3′-4″');
+  assert.equal(dimText('<>', '3′-4″'), '3′-4″');
+  assert.equal(dimText('<> TYP.', '3′-4″'), '3′-4″ TYP.');
+  assert.equal(dimText('≈ <> (verify)', '12″'), '≈ 12″ (verify)');
+  assert.equal(dimText('VARIES', '12″'), 'VARIES');
+  assert.equal(dimIsOverridden('VARIES'), true);
+  assert.equal(dimIsOverridden('<> TYP.'), false);
+  assert.equal(dimIsOverridden(''), false);
 });

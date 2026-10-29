@@ -58,3 +58,46 @@ test('dimensions: horizontal, vertical or aligned by cursor position, and not le
   assert.equal(await page.evaluate(() => getComputedStyle(plumb.sheets.stage).cursor), 'none', 'crosshair replaces the cursor');
   await page.close();
 });
+
+test('double-clicking a dimension edits its text in place; <> keeps the measurement', async () => {
+  const t = await app.open(); const { page } = t;
+  await page.evaluate(() => plumb.ui.setMode('sheets')); await page.waitForTimeout(800);
+  await page.evaluate(() => { const S = plumb.sheets; S.addPage(); S.render(true); S.setTool('dimension'); }); await page.waitForTimeout(300);
+  await t.click(await t.sheetPt(3, 5)); await t.click(await t.sheetPt(6, 5)); await t.click(await t.sheetPt(4.5, 4.4));
+  await page.evaluate(() => plumb.sheets.setTool('select')); await page.waitForTimeout(200);
+  const label = () => page.evaluate(() => { const S = plumb.sheets; const it = S.items().find((x) => x.type === 'dim'); return [...S.stage.querySelectorAll('text')].map((n) => n.textContent).find((s) => /″|'|′/.test(s) || /TYP|VERIFY/.test(s)) || ''; });
+  const measured = await label(); assert.match(measured, /3/);
+  const pos = await page.evaluate(() => { const S = plumb.sheets; const it = S.items().find((x) => x.type === 'dim'); const h = S.handles(it).find((x) => x.k === 'txt'); const r = S.stage.getBoundingClientRect(); return { x: r.left + h.x * S.z, y: r.top + h.y * S.z }; });
+  await page.mouse.dblclick(pos.x, pos.y); await page.waitForTimeout(300);
+  const inp = page.locator('input.dim-edit'); assert.equal(await inp.count(), 1, 'an in-place editor opens');
+  assert.equal(await inp.inputValue(), '<>');
+  await page.keyboard.type(' TYP.'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => plumb.sheets.items().find((x) => x.type === 'dim').text), '<> TYP.');
+  assert.equal(await label(), measured + ' TYP.', 'measurement plus suffix');
+  // replace the measurement entirely, then cancel an edit with Esc
+  await page.mouse.dblclick(pos.x, pos.y); await page.waitForTimeout(300);
+  await page.locator('input.dim-edit').fill('VERIFY'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  assert.equal(await label(), 'VERIFY');
+  await page.mouse.dblclick(pos.x, pos.y); await page.waitForTimeout(300);
+  await page.locator('input.dim-edit').fill('oops'); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  assert.equal(await label(), 'VERIFY', 'Esc cancels');
+  // putting <> back measures again
+  await page.mouse.dblclick(pos.x, pos.y); await page.waitForTimeout(300);
+  await page.locator('input.dim-edit').fill('<>'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  assert.equal(await label(), measured);
+  assert.deepEqual(t.errors, []);
+  await page.close();
+});
+
+test('dragging a dimension\'s text slides it along the line', async () => {
+  const t = await app.open(); const { page } = t;
+  await page.evaluate(() => plumb.ui.setMode('sheets')); await page.waitForTimeout(800);
+  await page.evaluate(() => { const S = plumb.sheets; S.addPage(); S.render(true); S.setTool('dimension'); }); await page.waitForTimeout(300);
+  await t.click(await t.sheetPt(3, 5)); await t.click(await t.sheetPt(6, 5)); await t.click(await t.sheetPt(4.5, 4.4));
+  await page.evaluate(() => { const S = plumb.sheets; S.setTool('select'); const it = S.items().find((x) => x.type === 'dim'); S.sel = new Set([it.id]); S.render(true); });
+  const h = await page.evaluate(() => { const S = plumb.sheets; const it = S.items().find((x) => x.type === 'dim'); const h = S.handles(it).find((x) => x.k === 'txt'); const r = S.stage.getBoundingClientRect(); return { x: r.left + h.x * S.z, y: r.top + h.y * S.z, z: S.z }; });
+  await page.mouse.move(h.x, h.y); await page.mouse.down(); await page.mouse.move(h.x + 1.2 * h.z, h.y, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(200);
+  const tp = await page.evaluate(() => plumb.sheets.items().find((x) => x.type === 'dim').tpos);
+  assert.ok(tp > 0.8 && tp < 1.0, `text moved toward the right end (tpos ${tp})`);
+  await page.close();
+});
