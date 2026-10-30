@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../../src/drawings/geom.js';
-import { dimGeom, dimDirFor, dimText, dimIsOverridden } from '../../src/sheets/paint.js';
+import { dimGeom, dimDirFor, dimText, dimIsOverridden, dimLabel } from '../../src/sheets/paint.js';
 
 const line = (ax, ay, bx, by) => ({ t: 'line', a: G.P(ax, ay), b: G.P(bx, by), sheet: 's' });
 
@@ -55,4 +55,18 @@ test('Sheets dimension text: <> is the measured length, like LayOut', () => {
   assert.equal(dimIsOverridden('VARIES'), true);
   assert.equal(dimIsOverridden('<> TYP.'), false);
   assert.equal(dimIsOverridden(''), false);
+});
+
+test('Sheets dimension text sits beside the line, never on it, and never reads upside down', () => {
+  for (const [a, b, dir] of [[{ x: 7, y: 6 }, { x: 7, y: 8 }, 'v'], [{ x: 7, y: 8 }, { x: 7, y: 6 }, 'v'], [{ x: 3, y: 5 }, { x: 6, y: 5 }, 'h'], [{ x: 6, y: 5 }, { x: 3, y: 5 }, 'h'], [{ x: 0, y: 0 }, { x: 3, y: 2 }, 'aligned'], [{ x: 3, y: 2 }, { x: 0, y: 0 }, 'aligned']]) {
+    for (const off of [0.6, -0.6]) {
+      const L = dimLabel({ dir, off, size: 8 }, a, b, null); const g = L.g;
+      assert.ok(L.ang > -90 - 1e-9 && L.ang < 90 - 1e-9, `angle ${L.ang} reads left-to-right or bottom-to-top`);
+      // the text's own up direction
+      const r = (L.ang * Math.PI) / 180; const up = { x: Math.sin(r), y: -Math.cos(r) };
+      // the baseline is on the up side of the dimension line, so the glyphs (which grow upward) clear it
+      const d = (L.x - g.A2.x) * up.x + (L.y - g.A2.y) * up.y;
+      assert.ok(d > 0.2 * L.size, `${dir} off ${off}: baseline ${d.toFixed(3)} in. above the line`);
+    }
+  }
 });

@@ -53,8 +53,10 @@ test('⌘1–⌘7 switch to the standard views', async () => {
   await page.mouse.click(600, 400); await page.keyboard.press('Escape');
   const expect = { 3: [0, -1, 0], 2: [0, 0, 1], 4: [1, 0, 0], 6: [-1, 0, 0], 5: [0, 1, 0], 7: [0, 0, -1] };
   for (const [k, dir] of Object.entries(expect)) {
-    await page.keyboard.press('Meta+' + k); await page.waitForTimeout(900);
-    const d = await page.evaluate(() => { const v = plumb.view; return v.camera.position.clone().sub(v.target).normalize().toArray().map((n) => Math.round(n * 100) / 100); });
+    await page.keyboard.press('Meta+' + k);
+    // wait for the camera animation to settle (slow machines render it in fewer, longer frames)
+    const dirNow = () => page.evaluate(() => { const v = plumb.view; return v.camera.position.clone().sub(v.target).normalize().toArray().map((n) => Math.round(n * 100) / 100); });
+    let d = await dirNow(); for (let i = 0; i < 30; i++) { await page.waitForTimeout(200); const n = await dirNow(); if (JSON.stringify(n) === JSON.stringify(d) && i > 2) break; d = n; }
     assert.deepEqual(d.map((n) => n + 0), dir.map((n) => n + 0), `⌘${k}`);
   }
   await page.close();

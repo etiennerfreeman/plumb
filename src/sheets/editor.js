@@ -287,7 +287,7 @@ export class Sheets {
     $('sheet-tools').innerHTML = TOOLS.map(([id, name, key]) => `<button class="tool" data-stool="${id}" title="${name}${key ? ' (' + key + ')' : ''}" aria-label="${name}">${SICONS[id]}${key && key.length === 1 ? `<kbd>${key}</kbd>` : ''}</button>`).join('');
   }
   setTool(t) {
-    this.endEdit(); this.tool = t; this.toolState = null; this.preview = null; this.snapMark = null; this.adjust = null; this.cross = null; this.stage.style.cursor = ''; this._lastDown = null;
+    this.endEdit(); this.tool = t; this.toolState = null; this.preview = null; this.snapMark = null; this.adjust = null; this.cross = null; this.stage.style.cursor = '';
     document.querySelectorAll('[data-stool]').forEach((b) => b.classList.toggle('on', b.dataset.stool === t));
     this.root.dataset.tool = t;
     $('hint').textContent = HINTS[t] || '';
@@ -315,7 +315,7 @@ export class Sheets {
     st.addEventListener('pointerdown', (e) => this.down(e));
     st.addEventListener('pointermove', (e) => this.move(e));
     st.addEventListener('pointerup', (e) => this.up(e));
-    st.addEventListener('dblclick', (e) => { if (performance.now() - (this._dblAt || 0) > 500) this.dbl(e); });
+    st.addEventListener('dblclick', (e) => { if ((e.timeStamp || performance.now()) - (this._dblAt || 0) > 500) this.dbl(e); });
     st.addEventListener('pointerleave', () => { if (this.cross) { this.cross = null; this.render(); } });
     st.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = this.pt(e);
       if (this.adjust) { const v = this.byId(this.adjust.id); if (v && v.type === 'view' && this.inBox(p, v)) { this.viewObjectMenu(v, p, e.clientX, e.clientY); return; } }
@@ -390,7 +390,7 @@ export class Sheets {
     this.endEdit();
     const p = this.pt(e); this.stage.setPointerCapture(e.pointerId);
     this.downAt = p; this.downEv = e; this.moved = false;
-    { const now = performance.now(), L = this._lastDown; this._lastDown = { t: now, x: e.clientX, y: e.clientY, tool: this.tool };
+    { const now = e.timeStamp || performance.now(), L = this._lastDown; /* the event's own time: a slow re-render between clicks must not break a double-click */ this._lastDown = { t: now, x: e.clientX, y: e.clientY, tool: this.tool };
       if (this.tool === 'select' && L && L.tool === 'select' && now - L.t < 450 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < 6) { this._lastDown = null; this._dblAt = now; this.drag = null; this.band = null; this.downAt = null; this._pendingDbl = e; return; } }
     if (this.adjust) {
       const v = this.byId(this.adjust.id);

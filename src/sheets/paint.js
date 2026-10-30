@@ -332,9 +332,11 @@ export const dimIsOverridden = (raw) => !!raw && raw.trim() !== '' && !raw.inclu
 // where the text sits: on the outside of the dimension line, reading upward; tpos slides it along the line (0.5 = middle)
 export function dimLabel(it, a, b, C) {
   const g = dimGeom(a, b, it.dir, it.off ?? 0.3); if (!g || g.len < 1e-4) return null;
-  const nx = g.n.x, ny = g.n.y; let ang = (Math.atan2(g.u.y, g.u.x) * 180) / Math.PI;
-  if (ang > 90 || ang <= -90) ang += ang > 0 ? -180 : 180;
-  const up = ny < 0 || (Math.abs(ny) < 1e-6 && nx < 0) ? 1 : -1; const tn = { x: nx * up, y: ny * up };
+  let ang = (Math.atan2(g.u.y, g.u.x) * 180) / Math.PI;
+  // text reads left to right, or bottom to top on vertical dimensions (never upside down)
+  if (ang > 90 - 1e-6 || ang <= -90 - 1e-6) ang += ang > 0 ? -180 : 180;
+  // the text sits on its own "up" side of the line, so the line never runs through it
+  const r = (ang * Math.PI) / 180; const tn = { x: Math.sin(r), y: -Math.cos(r) };
   const size = (it.size || 8) / 72; const t = it.tpos ?? 0.5;
   const mx = g.A2.x + (g.B2.x - g.A2.x) * t, my = g.A2.y + (g.B2.y - g.A2.y) * t;
   const measured = C ? C.dimValue(it, a, b) : '';
