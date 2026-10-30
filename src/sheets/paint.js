@@ -333,15 +333,20 @@ export const dimIsOverridden = (raw) => !!raw && raw.trim() !== '' && !raw.inclu
 export function dimLabel(it, a, b, C) {
   const g = dimGeom(a, b, it.dir, it.off ?? 0.3); if (!g || g.len < 1e-4) return null;
   let ang = (Math.atan2(g.u.y, g.u.x) * 180) / Math.PI;
-  // text reads left to right, or bottom to top on vertical dimensions (never upside down)
-  if (ang > 90 - 1e-6 || ang <= -90 - 1e-6) ang += ang > 0 ? -180 : 180;
-  // the text sits on its own "up" side of the line, so the line never runs through it
-  const r = (ang * Math.PI) / 180; const tn = { x: Math.sin(r), y: -Math.cos(r) };
-  const size = (it.size || 8) / 72; const t = it.tpos ?? 0.5;
+  // text reads left to right, or bottom to top on (nearly) vertical dimensions, never upside down
+  if (ang > 89 || ang <= -91) ang += ang > 0 ? -180 : 180;
+  const r = (ang * Math.PI) / 180; const up = { x: Math.sin(r), y: -Math.cos(r) };
+  // the text goes on the outside of the dimension line, away from what's measured (the way the extension lines run)
+  const sg = Math.sign(it.off ?? 0.3) || 1; const away = { x: g.n.x * sg, y: g.n.y * sg };
+  const size = (it.size || 8) / 72; const gap = size * 0.35, cap = size * 0.72;
+  // glyphs grow toward the text's "up": if that points back at the drawing, set the baseline a text-height further out
+  const baseOff = up.x * away.x + up.y * away.y > 0 ? gap : gap + cap;
+  const t = it.tpos ?? 0.5;
   const mx = g.A2.x + (g.B2.x - g.A2.x) * t, my = g.A2.y + (g.B2.y - g.A2.y) * t;
+  const bx = mx + away.x * baseOff, by = my + away.y * baseOff;
   const measured = C ? C.dimValue(it, a, b) : '';
   const text = C ? C.resolve(dimText(it.text, measured)) : '';
-  return { x: mx + tn.x * size * 0.35, y: my + tn.y * size * 0.35, cx: mx + tn.x * size * 0.75, cy: my + tn.y * size * 0.75, ang, size, text, measured, g };
+  return { x: bx, y: by, cx: bx + up.x * cap * 0.5, cy: by + up.y * cap * 0.5, ang, up, away, size, text, measured, g };
 }
 
 // which kind of dimension the cursor asks for, like AutoCAD's DIMLINEAR: above or below the two points → horizontal,

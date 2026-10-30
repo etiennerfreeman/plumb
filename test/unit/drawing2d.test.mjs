@@ -57,16 +57,18 @@ test('Sheets dimension text: <> is the measured length, like LayOut', () => {
   assert.equal(dimIsOverridden(''), false);
 });
 
-test('Sheets dimension text sits beside the line, never on it, and never reads upside down', () => {
-  for (const [a, b, dir] of [[{ x: 7, y: 6 }, { x: 7, y: 8 }, 'v'], [{ x: 7, y: 8 }, { x: 7, y: 6 }, 'v'], [{ x: 3, y: 5 }, { x: 6, y: 5 }, 'h'], [{ x: 6, y: 5 }, { x: 3, y: 5 }, 'h'], [{ x: 0, y: 0 }, { x: 3, y: 2 }, 'aligned'], [{ x: 3, y: 2 }, { x: 0, y: 0 }, 'aligned']]) {
-    for (const off of [0.6, -0.6]) {
-      const L = dimLabel({ dir, off, size: 8 }, a, b, null); const g = L.g;
-      assert.ok(L.ang > -90 - 1e-9 && L.ang < 90 - 1e-9, `angle ${L.ang} reads left-to-right or bottom-to-top`);
-      // the text's own up direction
-      const r = (L.ang * Math.PI) / 180; const up = { x: Math.sin(r), y: -Math.cos(r) };
-      // the baseline is on the up side of the dimension line, so the glyphs (which grow upward) clear it
-      const d = (L.x - g.A2.x) * up.x + (L.y - g.A2.y) * up.y;
-      assert.ok(d > 0.2 * L.size, `${dir} off ${off}: baseline ${d.toFixed(3)} in. above the line`);
-    }
+test('Sheets dimension text sits outside the dimension line (away from what is measured), never on it or upside down', () => {
+  const cases = [[{ x: 7, y: 6 }, { x: 7, y: 8 }, 'v'], [{ x: 7, y: 8 }, { x: 7, y: 6 }, 'v'], [{ x: 3, y: 5 }, { x: 6, y: 5 }, 'h'], [{ x: 6, y: 5 }, { x: 3, y: 5 }, 'h'], [{ x: 0, y: 0 }, { x: 3, y: 2 }, 'aligned'], [{ x: 3, y: 2 }, { x: 0, y: 0 }, 'aligned'], [{ x: 5, y: 2 }, { x: 5.01, y: 6 }, 'aligned'], [{ x: 5.01, y: 6 }, { x: 5, y: 2 }, 'aligned']];
+  for (const [a, b, dir] of cases) for (const off of [0.6, -0.6]) {
+    const L = dimLabel({ dir, off, size: 8 }, a, b, null); const g = L.g;
+    assert.ok(L.ang > -91 - 1e-9 && L.ang <= 89, `${dir} angle ${L.ang} reads left-to-right or bottom-to-top`);
+    // the feature side: from the dimension line back toward the measured points
+    const toFeature = { x: a.x - g.A2.x, y: a.y - g.A2.y };
+    const side = (p) => -((p.x - g.A2.x) * toFeature.x + (p.y - g.A2.y) * toFeature.y);
+    const top = { x: L.x + L.up.x * L.size * 0.72, y: L.y + L.up.y * L.size * 0.72 };
+    assert.ok(side(L) > 0.02 && side(top) > 0.02, `${dir} off ${off}: the whole text is outside the line`);
   }
+  // two vertical dimensions on opposite sides of a drawing both read bottom to top
+  assert.equal(dimLabel({ dir: 'v', off: 0.6 }, { x: 7, y: 6 }, { x: 7, y: 8 }, null).ang, -90);
+  assert.equal(dimLabel({ dir: 'aligned', off: -0.6 }, { x: 5, y: 2 }, { x: 5.01, y: 6 }, null).ang < -88, true);
 });
