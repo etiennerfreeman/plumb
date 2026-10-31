@@ -1,4 +1,5 @@
 // Application controller: context, selection, events, commands.
+import { sideName } from './compass.js';
 import * as THREE from 'three';
 import { Model } from './model.js';
 import { View } from './view.js';
@@ -587,7 +588,7 @@ export class App {
       // ⌘1–⌘7: standard views, in toolbar order (Iso, Top, Front, Right, Back, Left), then Bottom
       const VIEWS = { 1: 'iso', 2: 'top', 3: 'front', 4: 'right', 5: 'back', 6: 'left', 7: 'bottom' };
       const vk = /^Digit([1-7])$/.exec(e.code || '')?.[1] || (/^[1-7]$/.test(e.key) ? e.key : null);
-      if (vk && !e.shiftKey && !e.altKey) { e.preventDefault(); this.view.setView(VIEWS[vk]); this.ui.toast?.(`${VIEWS[vk][0].toUpperCase() + VIEWS[vk].slice(1)} view`, 900); return; }
+      if (vk && !e.shiftKey && !e.altKey) { e.preventDefault(); this.view.setView(VIEWS[vk]); { const side = sideName(this.model.settings, VIEWS[vk]); const nm = VIEWS[vk][0].toUpperCase() + VIEWS[vk].slice(1); this.ui.toast?.(side ? `${side} (${nm})` : `${nm} view`, 900); } return; }
       if (map[k]) { e.preventDefault(); map[k](); return; }
       if (e.key === 'Control' || e.key === 'Meta') this.tool.key(e);
       return;

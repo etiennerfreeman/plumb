@@ -1,4 +1,5 @@
 // One "Send to" button for Models and Drawings: a model view or a drawing can go to Drawings, a Model or Sheets.
+import { elevationCaption } from './compass.js';
 import * as THREE from 'three';
 import * as G from './drawings/geom.js';
 import { contentBox } from './sheets/doc.js';
@@ -47,7 +48,7 @@ function viewToSheets(ui, app) {
   pick(ui, 'Send this view to Sheets', 'Sheet', pageOptions(app), 'Place view', `
     <label class="check"><input type="checkbox" id="st-cap" checked> Caption it</label>
     <div class="empty">The viewport keeps this camera, style (${esc(v.style)}) and ${v.shadows ? 'shadows' : 'no shadows'}. On the sheet, double-click it to orbit, pan and zoom, and change its style, shadows and scale in the panel.</div>`, (to, mm) => {
-    const cap = mm.querySelector('#st-cap').checked; const name = app.model.modelEntry()?.name || 'View';
+    const cap = mm.querySelector('#st-cap').checked; const pose = v._saved?.pose || v.getPose(); const name = elevationCaption(app.model.settings, pose) || app.model.modelEntry()?.name || 'View';
     ui.setMode('sheets'); const S = app.sheets; const page = goToPage(app, to, name);
     const cb = contentBox(S.doc, page); const W = Math.min(cb.w - 0.6, 10), H = Math.min(cb.h - 1, W * (v.h / v.w || 0.66));
     const it = S.newView(cb.x + (cb.w - W) / 2, cb.y + 0.3, W, H);

@@ -1,4 +1,5 @@
 // DOM user interface: tool palette, tray panels, status bar, measurements box, menus.
+import { sideName } from './compass.js';
 import { FORMAT, NewerFileError } from './fileformat.js';
 import * as THREE from 'three';
 import { sendMenu } from './sendto.js';
@@ -457,6 +458,9 @@ export class UI {
   refresh() {
     const app = this.app; if (!app) return;
     $('doc-name').textContent = this.docName();
+    // with a north set, the side views are named by compass: "South" for Front when north is up the green axis
+    { const keys = { iso: 1, top: 2, front: 3, right: 4, back: 5, left: 6 }; const st = app.model.settings;
+      document.querySelectorAll('[data-view]').forEach((b) => { const v = b.dataset.view; const base = v[0].toUpperCase() + v.slice(1); const side = sideName(st, v); const lbl = side || base; if (b.textContent !== lbl) b.textContent = lbl; b.title = `${side ? `${side} elevation (${base})` : base} (⌘${keys[v]})`; }); }
     document.querySelectorAll('[data-proj]').forEach((b) => b.classList.toggle('on', (b.dataset.proj === 'ortho') === app.view.isOrtho));
     const banner = $('ctx-banner');
     const dwf = app.dwEdit && app.tools.dwedit.f;

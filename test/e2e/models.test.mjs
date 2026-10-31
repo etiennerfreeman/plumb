@@ -78,3 +78,16 @@ test('selection: click replaces, Shift adds and removes, a window replaces', asy
   assert.equal(await n(), 1, 'a window replaces the selection');
   await page.close();
 });
+
+test('with a site north, the side view buttons show compass names', async () => {
+  const t = await app.open(); const { page } = t;
+  await page.evaluate(() => { plumb.model.settings.site = { lat: 44.9, lon: -123, north: 0 }; plumb.ui.refresh(); });
+  const labels = () => page.evaluate(() => [...document.querySelectorAll('[data-view]')].map((b) => b.textContent).join(','));
+  assert.equal(await labels(), 'Iso,Top,South,East,North,West');
+  assert.match(await page.evaluate(() => document.querySelector('[data-view="front"]').title), /South elevation \(Front\) \(⌘3\)/);
+  await page.evaluate(() => { plumb.model.settings.site.north = 90; plumb.ui.refresh(); });
+  assert.equal(await labels(), 'Iso,Top,West,South,East,North');
+  await page.evaluate(() => { delete plumb.model.settings.site; plumb.ui.refresh(); });
+  assert.equal(await labels(), 'Iso,Top,Front,Right,Back,Left');
+  await page.close();
+});
