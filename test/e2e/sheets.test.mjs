@@ -101,3 +101,19 @@ test('dragging a dimension\'s text slides it along the line', async () => {
   assert.ok(tp > 0.8 && tp < 1.0, `text moved toward the right end (tpos ${tp})`);
   await page.close();
 });
+
+test('the green snap ring disappears once a dimension end is dropped (it is never part of the sheet)', async () => {
+  const t = await app.open(); const { page } = t;
+  await page.evaluate(() => plumb.ui.setMode('sheets')); await page.waitForTimeout(800);
+  await page.evaluate(() => { const S = plumb.sheets; S.addPage(); S.render(true); S.setTool('dimension'); }); await page.waitForTimeout(300);
+  await t.click(await t.sheetPt(3, 5)); await t.click(await t.sheetPt(6, 5)); await t.click(await t.sheetPt(4.5, 4.4));
+  await page.evaluate(() => { const S = plumb.sheets; S.setTool('select'); const it = S.items().find((x) => x.type === 'dim'); S.sel = new Set([it.id]); S.render(true); });
+  const h = await t.sheetPt(6, 5);
+  await page.mouse.move(h.x, h.y); await page.mouse.down(); await page.mouse.move(h.x + 30, h.y + 5, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => plumb.sheets.snapMark), null);
+  assert.equal(await page.evaluate(() => plumb.sheets.stage.querySelectorAll('.ov circle').length), 0);
+  // what gets printed is painted without the screen overlay
+  const svg = await page.evaluate(() => { const S = plumb.sheets; const { SvgPainter } = window.__plumbPaint || {}; return S.stage.querySelector('svg').innerHTML; });
+  assert.ok(!/rgba\(31,168,59/.test(svg.replace(/<g class="ov">[\s\S]*<\/g>$/, '')), 'no snap ring in the page itself');
+  await page.close();
+});

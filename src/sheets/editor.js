@@ -316,7 +316,7 @@ export class Sheets {
     st.addEventListener('pointermove', (e) => this.move(e));
     st.addEventListener('pointerup', (e) => this.up(e));
     st.addEventListener('dblclick', (e) => { if ((e.timeStamp || performance.now()) - (this._dblAt || 0) > 500) this.dbl(e); });
-    st.addEventListener('pointerleave', () => { if (this.cross) { this.cross = null; this.render(); } });
+    st.addEventListener('pointerleave', () => { if (this.cross || (this.snapMark && !this.drag)) { this.cross = null; if (!this.drag) this.snapMark = null; this.render(); } });
     st.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = this.pt(e);
       if (this.adjust) { const v = this.byId(this.adjust.id); if (v && v.type === 'view' && this.inBox(p, v)) { this.viewObjectMenu(v, p, e.clientX, e.clientY); return; } }
       const it = this.hit(p); if (it && !this.sel.has(it.id)) { this.sel = new Set([it.id]); this.render(true); } this.itemMenu(e.clientX, e.clientY); });
@@ -476,7 +476,7 @@ export class Sheets {
   up(e) {
     // a double-click acts on release, so the button-up doesn't pull focus out of an editor it just opened
     if (this._pendingDbl) { const ev = this._pendingDbl; this._pendingDbl = null; this.dbl(ev); return; }
-    const p = this.pt(e); const D = this.drag; this.drag = null; this.guides = null;
+    const p = this.pt(e); const D = this.drag; this.drag = null; this.guides = null; if (D?.kind === 'handle') this.snapMark = null; // the green snap ring is only a hint while dragging an end
     if (this.adjust?.dragging) { this.adjust.dragging = null; this.done(true); this.downAt = null; return; }
     if (this.band) {
       const b = this.band; this.band = null;
