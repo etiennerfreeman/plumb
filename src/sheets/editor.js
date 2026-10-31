@@ -96,11 +96,11 @@ export class Sheets {
     Promise.all(fontsReady).then(() => this.render(true));
     this.app.view.beginOffscreen();
     this.pageIdx = Math.min(this.pageIdx, this.doc.pages.length - 1);
-    this.sel.clear(); this.setTool('select');
+    this.sel.clear(); this.setTool('select'); this._syncGrid?.();
     requestAnimationFrame(() => { this.fit(); this.render(true); });
   }
   exit() { this.endEdit(); this.adjust = null; if (this.tplMode) this.exitTpl(); this.app.view.endOffscreen(); }
-  refresh() { if (!this.doc) this.ensureDoc(); this.pageIdx = Math.max(0, Math.min(this.pageIdx, this.doc.pages.length - 1)); if (this.tplMode) this.loadTpl(); this.pruneSel(); this.render(true); }
+  refresh() { if (!this.doc) this.ensureDoc(); this.pageIdx = Math.max(0, Math.min(this.pageIdx, this.doc.pages.length - 1)); if (this.tplMode) this.loadTpl(); this.pruneSel(); this._syncGrid?.(); this.render(true); }
 
   // ---------- items ----------
   items() { return this.tplMode ? this.tplItems : this.page().items; }
@@ -201,6 +201,8 @@ export class Sheets {
   }
   overlay(C) {
     const z = this.z; const px = 1 / z; const out = [];
+    // the layout grid: on screen only, never printed
+    { const G = this.grid(); if (G.show) { const { w, h } = pageSize(this.page()); let s = G.size; while (s * z < 6) s *= 2; const major = Math.round(1 / G.size) >= 2 ? Math.round(1 / G.size) : 4; let d = '', dM = ''; let i = 0; for (let x = 0; x <= w + 1e-9; x += s, i++) (i % major ? (d += `M${x} 0V${h}`) : (dM += `M${x} 0V${h}`)); i = 0; for (let y = 0; y <= h + 1e-9; y += s, i++) (i % major ? (d += `M0 ${y}H${w}`) : (dM += `M0 ${y}H${w}`)); out.push(`<path d="${d}" stroke="rgba(29,99,255,.10)" stroke-width="${px}" fill="none" pointer-events="none"/><path d="${dM}" stroke="rgba(29,99,255,.22)" stroke-width="${px}" fill="none" pointer-events="none"/>`); } }
     const sel = [...this.sel].map((id) => this.byId(id)).filter(Boolean);
     const box = (b, col, dash) => out.push(`<rect x="${b.x}" y="${b.y}" width="${Math.max(b.w, px)}" height="${Math.max(b.h, px)}" fill="none" stroke="${col}" stroke-width="${px * 1.2}"${dash ? ` stroke-dasharray="${px * 4} ${px * 3}"` : ''}/>`);
     if (this.adjust) { const v = this.byId(this.adjust.id); if (v) box({ x: v.x - px * 2, y: v.y - px * 2, w: v.w + px * 4, h: v.h + px * 4 }, '#e08a00', true); }
@@ -208,7 +210,11 @@ export class Sheets {
     if (sel.length === 1 && !this.adjust) for (const hd of this.handles(sel[0])) out.push(`<rect x="${hd.x - px * 4}" y="${hd.y - px * 4}" width="${px * 8}" height="${px * 8}" fill="#fff" stroke="#1d63ff" stroke-width="${px * 1.3}"/>`);
     if (this.hover && !this.sel.has(this.hover)) { const it = this.byId(this.hover); if (it) box(this.bounds(it), '#f0a020', false); }
     if (this.band) { const b = this.band; out.push(`<rect x="${Math.min(b.x0, b.x1)}" y="${Math.min(b.y0, b.y1)}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="rgba(29,99,255,.07)" stroke="#1d63ff" stroke-width="${px}"${b.x1 < b.x0 ? ` stroke-dasharray="${px * 4} ${px * 3}"` : ''}/>`); }
-    for (const g of this.guides || []) out.push(`<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="#d6249f" stroke-width="${px}"/>`);
+    for (const g of this.guides || []) out.push(`<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="${g.ext ? '#0e9f6e' : '#d6249f'}" stroke-width="${px * (g.ext ? 1.3 : 1)}"${g.ext ? ` stroke-dasharray="${px * 6} ${px * 3}"` : ''}/>`);
+    // extreme points of the selected views and drawings (left-, right-, top-, bottom-most), and matched ones while moving
+    const dia = (p, col, r) => `<path d="M${p.x} ${p.y - r}L${p.x + r} ${p.y}L${p.x} ${p.y + r}L${p.x - r} ${p.y}Z" fill="${col}" stroke="#fff" stroke-width="${px * 0.8}"/>`;
+    for (const it of sel) { if (it.type !== 'view' && it.type !== 'drawing') continue; const e = this.extremesOf(it); if (e) for (const k of 'LRTB') out.push(dia(e[k], '#0e9f6e', px * 4)); }
+    for (const p of this.extMarks || []) out.push(dia(p, '#0e9f6e', px * 5.5));
     if (this.snapMark) { const s = this.snapMark; out.push(`<circle cx="${s.x}" cy="${s.y}" r="${px * 5}" fill="${s.kind === 'mid' ? 'rgba(20,166,201,.25)' : 'rgba(31,168,59,.25)'}" stroke="${s.kind === 'mid' ? '#14a6c9' : '#1fa83b'}" stroke-width="${px * 1.5}"/>`); }
     if (this.preview) out.push(this.preview);
     // drafting crosshair (like Drawings) for the point-picking tools
@@ -325,6 +331,12 @@ export class Sheets {
       if (this.adjust) { const v = this.byId(this.adjust.id); const p = this.pt(e); if (v && v.type === 'view' && this.inBox(p, v)) { e.preventDefault(); this.adjustZoom(v, Math.pow(1.0015, e.deltaY)); return; } }
       if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.zoomBy(Math.pow(0.9985, e.deltaY), e.clientX, e.clientY); }
     }, { passive: false });
+    const syncGrid = () => { const G = this.grid(); $('grid-show').classList.toggle('on', !!G.show); $('grid-snap').classList.toggle('on', !!G.snap); $('grid-size').value = String(G.size); };
+    this._syncGrid = syncGrid;
+    $('grid-show').onclick = () => { const G = this.grid(); G.show = !G.show; this.ui.autosave(); syncGrid(); this.render(); };
+    $('grid-snap').onclick = () => { const G = this.grid(); G.snap = !G.snap; this.ui.autosave(); syncGrid(); this.ui.toast(G.snap ? 'Grid snap on: moved items step along the grid by their left-most and bottom-most points.' : 'Grid snap off', 2500); };
+    $('grid-size').onchange = (e) => { this.grid().size = +e.target.value; this.ui.autosave(); this.render(); };
+    $('grid-size').addEventListener('keydown', (e) => e.stopPropagation());
     $('zoom-in').onclick = () => this.zoomBy(1.25); $('zoom-out').onclick = () => this.zoomBy(0.8); $('zoom-fit').onclick = () => { this.fit(); this.render(); };
     $('tpl-done').onclick = () => this.exitTpl();
     $('adjust-done').onclick = () => { this.adjust = null; this.render(true); };
@@ -441,7 +453,7 @@ export class Sheets {
       if (!D.started) { D.started = true; this.begin('Move'); }
       let dx = p.x - this.downAt.x, dy = p.y - this.downAt.y;
       if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-      const s = this.alignSnap(D.b0, dx, dy, D.ids); dx = s.dx; dy = s.dy; this.guides = s.guides;
+      const s = this.alignSnap(D.b0, dx, dy, D.ids, D); dx = s.dx; dy = s.dy; this.guides = s.guides;
       for (const id of D.ids) this.translate(this.byId(id), D.orig.get(id), dx, dy);
       this.render(); return;
     }
@@ -476,7 +488,7 @@ export class Sheets {
   up(e) {
     // a double-click acts on release, so the button-up doesn't pull focus out of an editor it just opened
     if (this._pendingDbl) { const ev = this._pendingDbl; this._pendingDbl = null; this.dbl(ev); return; }
-    const p = this.pt(e); const D = this.drag; this.drag = null; this.guides = null; if (D?.kind === 'handle') this.snapMark = null; // the green snap ring is only a hint while dragging an end
+    const p = this.pt(e); const D = this.drag; this.drag = null; this.guides = null; this.extMarks = null; if (D?.kind === 'handle') this.snapMark = null; // the green snap ring is only a hint while dragging an end
     if (this.adjust?.dragging) { this.adjust.dragging = null; this.done(true); this.downAt = null; return; }
     if (this.band) {
       const b = this.band; this.band = null;
@@ -542,16 +554,60 @@ export class Sheets {
     for (const id of ids) { const it = this.byId(id); if (!it) continue; const c = this.bounds(it); if (!b) b = { ...c }; else { const x1 = Math.max(b.x + b.w, c.x + c.w), y1 = Math.max(b.y + b.h, c.y + c.h); b.x = Math.min(b.x, c.x); b.y = Math.min(b.y, c.y); b.w = x1 - b.x; b.h = y1 - b.y; } }
     return b || { x: 0, y: 0, w: 0, h: 0 };
   }
-  // align moving items with other items' edges and centers, and the page
-  alignSnap(b0, dx, dy, ids) {
+  // the left-, right-, top- and bottom-most points of a placed model view or drawing (what it shows, not its frame)
+  extremesOf(it) {
+    if (it.type === 'view') { const e = this.proj.extremes(it); if (!e) return null; const o = {}; for (const k of 'LRTB') o[k] = { x: it.x + e[k].x, y: it.y + e[k].y }; return o; }
+    if (it.type === 'drawing') {
+      const dw = (this.model.drawings || []).find((d) => d.id === it.drawingId); if (!dw) return null;
+      const S = it.scale || dw.scale || 48; const key = JSON.stringify([dw.id, S, it.w, it.h, it.cx, it.cy, it.hidden || null, this.model.version]);
+      this._dwExt = this._dwExt || new Map(); let hit = this._dwExt.get(it.id);
+      if (!hit || hit.key !== key) {
+        let L = null, R = null, T = null, B = null; const x0 = it.x, y0 = it.y;
+        const Lst = drawList(dw, this.model.symbols || {}, S, { hidden: it.hidden || [] });
+        for (const st of Lst.strokes) for (const p of st.pts) {
+          const x = it.w / 2 + (p.x - (it.cx || 0)) / S, y = it.h / 2 - (p.y - (it.cy || 0)) / S;
+          if (x < 0 || x > it.w || y < 0 || y > it.h) continue;
+          if (!L || x < L.x) L = { x, y }; if (!R || x > R.x) R = { x, y }; if (!T || y < T.y) T = { x, y }; if (!B || y > B.y) B = { x, y };
+        }
+        hit = { key, e: L ? { L, R, T, B } : null }; this._dwExt.set(it.id, hit); void x0; void y0;
+      }
+      if (!hit.e) return null; const o = {}; for (const k of 'LRTB') o[k] = { x: it.x + hit.e[k].x, y: it.y + hit.e[k].y }; return o;
+    }
+    return null;
+  }
+  grid() { const g = (this.doc.settings.grid = this.doc.settings.grid || {}); if (!(g.size > 0)) g.size = 0.25; return g; }
+  // align moving items: extreme points of views and drawings line up with other views' and drawings' extreme points;
+  // otherwise edges and centers with other items and the page; with grid snap on, the group's left-most and
+  // bottom-most points step along the grid
+  alignSnap(b0, dx, dy, ids, D = null) {
     const tol = 6 / this.z; const { w: W, h: H } = pageSize(this.page());
-    const xs = [0, W / 2, W], ys = [0, H / 2, H];
-    for (const it of this.items()) { if (ids.has(it.id)) continue; const b = this.bounds(it); xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h); }
-    const best = (vals, cands) => { let r = null; for (const v of vals) for (const c of cands) { const d = c - v; if (Math.abs(d) < tol && (!r || Math.abs(d) < Math.abs(r.d))) r = { d, c }; } return r; };
-    const mx = [b0.x + dx, b0.x + dx + b0.w / 2, b0.x + dx + b0.w], my = [b0.y + dy, b0.y + dy + b0.h / 2, b0.y + dy + b0.h];
-    const sx = best(mx, xs), sy = best(my, ys); const guides = [];
-    if (sx) { dx += sx.d; guides.push({ x1: sx.c, y1: 0, x2: sx.c, y2: H }); }
-    if (sy) { dy += sy.d; guides.push({ x1: 0, y1: sy.c, x2: W, y2: sy.c }); }
+    // moving extremes, measured once at their starting positions
+    if (D && !D.ext) { D.ext = []; for (const id of ids) { const e = this.extremesOf(this.byId(id)); if (e) D.ext.push(e); } }
+    const mExt = D?.ext || [];
+    const best = (vals, cands) => { let r = null; for (const v of vals) for (const c of cands) { const d = c.v - v.v; if (Math.abs(d) < tol && (!r || Math.abs(d) < Math.abs(r.d) - 1e-9)) r = { d, c, m: v }; } return r; };
+    // 1. extreme points ↔ extreme points (left/right with left/right x's, top/bottom with top/bottom y's)
+    const oX = [], oY = [];
+    for (const it of this.items()) { if (ids.has(it.id)) continue; const e = this.extremesOf(it); if (!e) continue; for (const k of 'LR') oX.push({ v: e[k].x, p: e[k] }); for (const k of 'TB') oY.push({ v: e[k].y, p: e[k] }); }
+    const mX = [], mY = []; for (const e of mExt) { for (const k of 'LR') mX.push({ v: e[k].x + dx, p: { x: e[k].x + dx, y: e[k].y + dy } }); for (const k of 'TB') mY.push({ v: e[k].y + dy, p: { x: e[k].x + dx, y: e[k].y + dy } }); }
+    let sx = best(mX, oX), sy = best(mY, oY); const guides = []; const marks = [];
+    // 2. frames, edges and centers of everything else, and the page
+    const xs = [0, W / 2, W].map((v) => ({ v })), ys = [0, H / 2, H].map((v) => ({ v }));
+    for (const it of this.items()) { if (ids.has(it.id)) continue; const b = this.bounds(it); xs.push({ v: b.x }, { v: b.x + b.w / 2 }, { v: b.x + b.w }); ys.push({ v: b.y }, { v: b.y + b.h / 2 }, { v: b.y + b.h }); }
+    const mx = [b0.x + dx, b0.x + dx + b0.w / 2, b0.x + dx + b0.w].map((v) => ({ v })), my = [b0.y + dy, b0.y + dy + b0.h / 2, b0.y + dy + b0.h].map((v) => ({ v }));
+    const sx2 = sx ? null : best(mx, xs), sy2 = sy ? null : best(my, ys);
+    // 3. grid: the left-most and bottom-most points of the moving group land on grid lines
+    const G = this.grid(); let gx = null, gy = null;
+    if (G.snap) {
+      const left = mExt.length ? Math.min(...mExt.map((e) => e.L.x)) : b0.x, bottom = mExt.length ? Math.max(...mExt.map((e) => e.B.y)) : b0.y + b0.h;
+      gx = Math.round((left + dx) / G.size) * G.size - (left + dx); gy = Math.round((bottom + dy) / G.size) * G.size - (bottom + dy);
+    }
+    if (sx) { dx += sx.d; const a = sx.c.p, b = { ...sx.m.p, x: sx.c.v }; const y0 = Math.min(a.y, b.y) - 0.3, y1 = Math.max(a.y, b.y) + 0.3; guides.push({ x1: sx.c.v, y1: y0, x2: sx.c.v, y2: y1, ext: true }); marks.push(a, { x: sx.c.v, y: sx.m.p.y }); }
+    else if (sx2) { dx += sx2.d; guides.push({ x1: sx2.c.v, y1: 0, x2: sx2.c.v, y2: H }); }
+    else if (gx != null) dx += gx;
+    if (sy) { dy += sy.d; const a = sy.c.p, b = sy.m.p; const x0 = Math.min(a.x, b.x) - 0.3, x1 = Math.max(a.x, b.x) + 0.3; guides.push({ x1: x0, y1: sy.c.v, x2: x1, y2: sy.c.v, ext: true }); marks.push(a, { x: sy.m.p.x + (sx ? sx.d : 0), y: sy.c.v }); }
+    else if (sy2) { dy += sy2.d; guides.push({ x1: 0, y1: sy2.c.v, x2: W, y2: sy2.c.v }); }
+    else if (gy != null) dy += gy;
+    this.extMarks = marks;
     return { dx, dy, guides };
   }
   dragHandle(D, p, e) {

@@ -116,6 +116,27 @@ export class Projector {
     const v = new V3().fromArray(p3).project(this.cam(it).c);
     return { x: it.x + ((v.x + 1) / 2) * it.w, y: it.y + ((1 - v.y) / 2) * it.h };
   }
+  // the left-, right-, top- and bottom-most points of what a viewport actually shows (clipped to its box), relative
+  // to the box's top-left corner, for lining views up with each other (e.g. the ground lines of four elevations)
+  extremes(it) {
+    const app = this.app; const m = app.model; const mid = viewModel(app, it);
+    const key = JSON.stringify([viewCam(app, it), it.w, it.h, it.crop || null, it.hide || null, mid, mid === m.activeModel ? m.version : 'stored']);
+    this.ext = this.ext || new Map(); const hit = this.ext.get(it.id); if (hit && hit.key === key) return hit.pts;
+    const c = this.cam(it).c; const hide = new Set(it.hide || []); const v = new V3();
+    const pts = app.withModel(mid, () => {
+      let L = null, R = null, T = null, B = null;
+      const add = (p, node) => {
+        if (hide.size && node?.path?.length && hide.has(node.path[0])) return;
+        v.copy(p).project(c); if (v.x < -1 || v.x > 1 || v.y < -1 || v.y > 1 || v.z < -1 || v.z > 1) return;
+        const x = ((v.x + 1) / 2) * it.w, y = ((1 - v.y) / 2) * it.h;
+        if (!L || x < L.x) L = { x, y }; if (!R || x > R.x) R = { x, y }; if (!T || y < T.y) T = { x, y }; if (!B || y > B.y) B = { x, y };
+      };
+      app.view.setHidden?.(null);
+      for (const w of app.view.worldVerts) add(w.p, w.node);
+      return L ? { L, R, T, B } : null;
+    });
+    this.ext.set(it.id, { key, pts }); return pts;
+  }
   // candidate snap points: model vertices and edge midpoints inside the view box
   snaps(it) {
     const c = this.cam(it); const mv = this.app.model.version;

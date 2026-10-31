@@ -201,6 +201,10 @@ body.mode-sheets .model-only, body.mode-drawings .model-only, body:not(.mode-she
 .zoom-ctl { position: absolute; right: 12px; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 2px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); padding: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
 .zoom-ctl button { border: 0; background: none; height: 26px; min-width: 26px; border-radius: 4px; cursor: pointer; color: var(--ink); }
 .zoom-ctl button:hover { background: var(--hover); }
+.zoom-ctl .gtog { font: 600 11px var(--font-mono, monospace); letter-spacing: .04em; padding: 0 7px; color: var(--muted); }
+.zoom-ctl .gtog.on { background: var(--accent-soft); color: var(--accent); }
+.zoom-ctl select { height: 26px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 12px; }
+.zoom-ctl .zsep { display: block; width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .zoom-ctl span { font: 11px var(--font-mono); color: var(--muted); min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
 .sheet-tools { grid-area: tools; }
 .tray .kv .seg { width: fit-content; }
@@ -403,7 +407,7 @@ table.est .muted { color: var(--faint); } table.est .ck { width: 28px; padding-r
       <div class="sheet-pad" id="sheet-pad"><div class="sheet-stage" id="sheet-stage"></div></div>
       <div class="sheet-float" id="tpl-banner" hidden>Editing the title block (shown on every sheet)<button class="btn primary" id="tpl-done">Done</button></div>
       <div class="sheet-float warn" id="adjust-banner" hidden>Adjusting the view camera: drag to orbit, Shift-drag to pan, scroll to zoom<button class="btn" id="adjust-done">Done</button></div>
-      <div class="zoom-ctl"><button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button><span id="zoom-label">100%</span><button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button id="zoom-fit" title="Fit the sheet">Fit</button></div>
+      <div class="zoom-ctl"><button id="grid-show" class="gtog" title="Show the layout grid (on screen only; never printed)">Grid</button><button id="grid-snap" class="gtog" title="Snap to grid: moved items step along the grid by their left-most and bottom-most points">Snap</button><select id="grid-size" title="Grid size (on paper)"><option value="0.0625">1/16″</option><option value="0.125">1/8″</option><option value="0.25">1/4″</option><option value="0.5">1/2″</option><option value="1">1″</option><option value="0.19685">5 mm</option><option value="0.393701">10 mm</option></select><i class="zsep" aria-hidden="true"></i><button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button><span id="zoom-label">100%</span><button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button id="zoom-fit" title="Fit the sheet">Fit</button></div>
     </div>
   </section>
 
