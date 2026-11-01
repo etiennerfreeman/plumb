@@ -4,7 +4,7 @@ import { PAPER, pageSize, SCALES, scaleLabel, FONTS, TEXT_STYLES, FIELDS, INFO_F
   STARTERS, instantiateTemplate, tplToPage, pageToTpl, newDoc, newPage, contentBox, itemBox } from './doc.js';
 import { SvgPainter, paintItem, itemBounds, usedMaterials, dimGeom, dimDirFor, dimLabel, dimIsOverridden } from './paint.js';
 import { viewModel, scenesOfModel } from './views.js';
-import { ViewCache, Projector, viewCam, sceneOf, dimValue, frameOf, topObjects, pickViewObject } from './views.js';
+import { ViewCache, Projector, viewCam, sceneOf, dimValue, frameOf, topObjects, pickViewObject, objectRect } from './views.js';
 import { STYLES } from '../view.js';
 import { exportPDF, exportPagePNG } from './export.js';
 import { deliver } from '../io.js';
@@ -217,6 +217,7 @@ export class Sheets {
     for (const p of this.extMarks || []) out.push(dia(p, '#0e9f6e', px * 5.5));
     if (this.snapMark) { const s = this.snapMark; out.push(`<circle cx="${s.x}" cy="${s.y}" r="${px * 5}" fill="${s.kind === 'mid' ? 'rgba(20,166,201,.25)' : 'rgba(31,168,59,.25)'}" stroke="${s.kind === 'mid' ? '#14a6c9' : '#1fa83b'}" stroke-width="${px * 1.5}"/>`); }
     if (this.preview) out.push(this.preview);
+    if (this.hl) { const r = this.hl; out.push(`<rect x="${r.x - px * 3}" y="${r.y - px * 3}" width="${r.w + px * 6}" height="${r.h + px * 6}" fill="rgba(224,138,0,.08)" stroke="#e08a00" stroke-width="${px * 1.6}" stroke-dasharray="${px * 5} ${px * 3}" pointer-events="none"/>`); }
     // drafting crosshair (like Drawings) for the point-picking tools
     if (this.cross && (this.tool === 'dimension' || this.tool === 'label')) { const c = this.cross, L = px * 26, b = px * 4; out.push(`<g stroke="#1f2326" stroke-width="${px}" fill="none" pointer-events="none"><line x1="${c.x - L}" y1="${c.y}" x2="${c.x - b}" y2="${c.y}"/><line x1="${c.x + b}" y1="${c.y}" x2="${c.x + L}" y2="${c.y}"/><line x1="${c.x}" y1="${c.y - L}" x2="${c.x}" y2="${c.y - b}"/><line x1="${c.x}" y1="${c.y + b}" x2="${c.x}" y2="${c.y + L}"/><rect x="${c.x - b}" y="${c.y - b}" width="${b * 2}" height="${b * 2}"/></g>`); }
     return out.join('');
@@ -325,7 +326,8 @@ export class Sheets {
     st.addEventListener('pointerleave', () => { if (this.cross || (this.snapMark && !this.drag)) { this.cross = null; if (!this.drag) this.snapMark = null; this.render(); } });
     st.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = this.pt(e);
       if (this.adjust) { const v = this.byId(this.adjust.id); if (v && v.type === 'view' && this.inBox(p, v)) { this.viewObjectMenu(v, p, e.clientX, e.clientY); return; } }
-      const it = this.hit(p); if (it && !this.sel.has(it.id)) { this.sel = new Set([it.id]); this.render(true); } this.itemMenu(e.clientX, e.clientY); });
+      const it = this.hit(p);
+      if (it?.type === 'view' && !this.tplMode) { this.sel = new Set([it.id]); this.render(true); this.viewObjectMenu(it, p, e.clientX, e.clientY, true); return; } if (it && !this.sel.has(it.id)) { this.sel = new Set([it.id]); this.render(true); } this.itemMenu(e.clientX, e.clientY); });
     this.scroll.addEventListener('pointerdown', (e) => { if (e.target === this.scroll || e.target.id === 'sheet-pad') { this.endEdit(); if (this.adjust) { this.adjust = null; this.render(true); } else if (this.sel.size) { this.sel.clear(); this.render(true); } } });
     this.scroll.addEventListener('wheel', (e) => {
       if (this.adjust) { const v = this.byId(this.adjust.id); const p = this.pt(e); if (v && v.type === 'view' && this.inBox(p, v)) { e.preventDefault(); this.adjustZoom(v, Math.pow(1.0015, e.deltaY)); return; } }
@@ -738,14 +740,18 @@ export class Sheets {
   }
 
   // right-click inside a viewport you're adjusting: hide the object there, or bring hidden ones back
-  viewObjectMenu(v, p, cx, cy) {
-    const hitId = pickViewObject(this.app, v, p); const objs = topObjects(this.app, viewModel(this.app, v)); const name = (id) => objs.find((o) => o.id === id)?.name || 'object';
+  viewObjectMenu(v, p, cx, cy, withItem = false) {
+    const pick = pickViewObject(this.app, v, p, 7 / this.z); const hitId = pick?.id || null; const objs = topObjects(this.app, viewModel(this.app, v)); const name = (id) => objs.find((o) => o.id === id)?.name || 'object';
     const hidden = v.hide || []; const items = [];
-    if (hitId) items.push({ label: `Hide “${name(hitId)}” in this viewport`, run: () => { this.begin('Hide in view'); v.hide = [...new Set([...hidden, hitId])]; this.done(true); this.renderPanel?.(); } });
-    else items.push({ label: 'Only groups and components can be hidden per viewport', disabled: true });
+    if (hitId) { this.flashObject(v, hitId, 2500); items.push({ label: `Hide “${name(hitId)}” in this viewport`, run: () => { this.hl = null; this.begin('Hide in view'); v.hide = [...new Set([...hidden, hitId])]; this.done(true); this.renderPanel?.(); } }); }
+    else items.push({ label: pick?.loose ? 'That’s loose geometry, not a group: group it in Models to hide it here' : 'No group or component there: right-click right on one', disabled: true });
     if (hidden.length) { items.push('-'); for (const id of hidden) items.push({ label: `Show “${name(id)}”`, run: () => { this.begin('Show in view'); v.hide = hidden.filter((x) => x !== id); if (!v.hide.length) delete v.hide; this.done(true); this.renderPanel?.(); } }); items.push({ label: 'Show all', run: () => { this.begin('Show all objects'); delete v.hide; this.done(true); this.renderPanel?.(); } }); }
+    items.push({ label: 'Pick objects to show in the panel…', run: () => { this.sel = new Set([v.id]); this.render(true); this.renderPanel(); document.querySelector('.vobjs')?.scrollIntoView({ block: 'center' }); } });
+    if (withItem) { items.push('-', { label: 'Adjust camera', run: () => { this.adjust = { id: v.id }; this.render(true); } }, { label: 'Duplicate', key: '⌘D', run: () => this.duplicateSel() }, { label: 'Bring to front', run: () => this.arrange(true) }, { label: 'Send to back', run: () => this.arrange(false) }, { label: 'Delete', key: '⌫', run: () => this.deleteSel() }); }
     this.ui.menu(cx, cy, items);
   }
+  // outline one object of a viewport for a moment (what a menu or list row refers to)
+  flashObject(v, id, ms = 0) { const r = objectRect(this.app, v, id); this.hl = r; clearTimeout(this._hlT); if (ms) this._hlT = setTimeout(() => { this.hl = null; this.render(); }, ms); this.render(); }
   // ---------- view camera adjust ----------
   unlink(v) { if (v.linked !== false && sceneOf(this.app, v.sceneId)) v.cam = clone(sceneOf(this.app, v.sceneId).cam); v.linked = false; }
   adjustOrbit(v, dx, dy) {
@@ -1036,6 +1042,7 @@ export class Sheets {
     });
     el.querySelectorAll('[data-align]').forEach((b) => b.onclick = () => this.align(b.dataset.align));
     el.querySelector('[data-drawing]')?.addEventListener('change', (e) => { set(() => { it.drawingId = e.target.value; const d = this.model.drawings.find((x) => x.id === it.drawingId); it.hidden = []; if (d) { it.scale = d.scale || it.scale; if (!it.caption || this.model.drawings.some((x) => x.name === it.caption)) it.caption = d.name; } this.centerDrawing(it); }, 'Change drawing'); this.renderPanel(); });
+    el.querySelectorAll('[data-vobj]').forEach((c) => { const row = c.closest('label'); row.addEventListener('mouseenter', () => this.flashObject(it, c.dataset.vobj)); row.addEventListener('mouseleave', () => { this.hl = null; this.render(); }); });
     el.querySelectorAll('[data-vobj]').forEach((c) => c.addEventListener('change', () => { set(() => { const s2 = new Set(it.hide || []); if (c.checked) s2.delete(c.dataset.vobj); else s2.add(c.dataset.vobj); if (s2.size) it.hide = [...s2]; else delete it.hide; }, c.checked ? 'Show in view' : 'Hide in view'); this.renderPanel(); }));
     el.querySelectorAll('[data-dwsheet]').forEach((c) => c.addEventListener('change', () => set(() => { const s2 = new Set(it.hidden || []); if (c.checked) s2.delete(c.dataset.dwsheet); else s2.add(c.dataset.dwsheet); it.hidden = [...s2]; }, 'Drawing sheets')));
     el.querySelectorAll('[data-page]').forEach((inp) => {

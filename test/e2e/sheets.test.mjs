@@ -117,3 +117,19 @@ test('the green snap ring disappears once a dimension end is dropped (it is neve
   assert.ok(!/rgba\(31,168,59/.test(svg.replace(/<g class="ov">[\s\S]*<\/g>$/, '')), 'no snap ring in the page itself');
   await page.close();
 });
+
+test('right-clicking a group in a viewport (without entering it) offers to hide it and outlines it', async () => {
+  const t = await app.open(); const { page } = t;
+  const v = await sheetWithView(t); await page.waitForTimeout(2500);
+  let found = false;
+  for (let i = 3; i < 17 && !found; i += 2) for (let j = 4; j < 17 && !found; j += 2) {
+    const q = await t.sheetPt(v.x + v.w * i / 20, v.y + v.h * j / 20);
+    await page.mouse.click(q.x, q.y, { button: 'right' }); await page.waitForTimeout(150);
+    const labels = await page.evaluate(() => [...document.querySelectorAll('.menu button')].map((b) => b.textContent.trim()));
+    if (labels.some((l) => l.startsWith('Hide “'))) { found = true; assert.ok(await page.evaluate(() => !!plumb.sheets.hl), 'the object is outlined'); }
+    await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await page.waitForTimeout(100);
+  }
+  assert.ok(found, 'some spot on the model offers Hide');
+  assert.deepEqual(t.errors, []);
+  await page.close();
+});

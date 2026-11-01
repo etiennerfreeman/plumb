@@ -21,18 +21,44 @@ export function topObjects(app, modelId) {
   if (!modelId || modelId === m.activeModel) { root = m.root; defOf = (id) => m.def(id); }
   else { const g = m.modelEntry(modelId)?.geo; if (!g) return []; const defs = new Map((g.defs || []).map((d) => [d.id, d])); root = (g.defs || []).find((d) => d.kind === 'model') || defs.get('root'); defOf = (id) => defs.get(id); }
   if (!root) return [];
-  return (root.insts || []).filter((i) => !i.hidden).map((i) => { const d = defOf(i.def); return { id: i.id, name: i.name || d?.name || (d?.kind === 'drawing' ? 'Drawing' : 'Group') }; });
+  const list = (root.insts || []).filter((i) => !i.hidden).map((i) => { const d = defOf(i.def); return { id: i.id, name: i.name || d?.name || (d?.kind === 'drawing' ? 'Drawing' : 'Group') }; });
+  // number repeated names ("Group 1", "Group 2"…) so the list can tell them apart
+  const count = new Map(); for (const o of list) count.set(o.name, (count.get(o.name) || 0) + 1);
+  const seen = new Map(); for (const o of list) if (count.get(o.name) > 1) { const k = (seen.get(o.name) || 0) + 1; seen.set(o.name, k); o.name = `${o.name} ${k}`; }
+  return list;
+}
+// a viewport's camera, for picking and projecting
+function viewProjector(app, it) { const cam = viewCam(app, it); return app.view.projector(cam, it.w / it.h, it.crop ? { ...frameOf(it), bw: it.w, bh: it.h } : null); }
+// the paper rectangle an object covers in a viewport (for highlighting it)
+export function objectRect(app, it, instId) {
+  const c = viewProjector(app, it); const v = new V3(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  app.withModel(viewModel(app, it), () => {
+    app.view.setHidden?.(null);
+    for (const w of app.view.worldVerts) {
+      if (w.node?.path?.[0] !== instId) continue; v.copy(w.p).project(c);
+      const x = it.x + ((v.x + 1) / 2) * it.w, y = it.y + ((1 - v.y) / 2) * it.h; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+  });
+  if (!isFinite(x0)) return null;
+  x0 = Math.max(x0, it.x); y0 = Math.max(y0, it.y); x1 = Math.min(x1, it.x + it.w); y1 = Math.min(y1, it.y + it.h);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 // the top-level object under a page point of a viewport (null for loose geometry or nothing)
-export function pickViewObject(app, it, p) {
-  const cam = viewCam(app, it); const v = app.view;
-  const c = v.projector(cam, it.w / it.h, it.crop ? { ...frameOf(it), bw: it.w, bh: it.h } : null);
-  const ndc = new THREE.Vector2(((p.x - it.x) / it.w) * 2 - 1, 1 - ((p.y - it.y) / it.h) * 2);
-  const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, c);
+// what's under a page point in a viewport: { id } for a top-level group or component, { loose: true } for
+// loose geometry, or null. Thin parts (posts, rails, edges seen end-on) are found within `tol` page inches.
+export function pickViewObject(app, it, p, tol = 0.06) {
+  const v = app.view; const c = viewProjector(app, it); const rc = new THREE.Raycaster();
   return app.withModel(viewModel(app, it), () => {
-    v.setHidden(it.hide); const hits = rc.intersectObjects(v.modelRoot.children, false);
-    for (const h of hits) { const node = h.object.userData.node; if (node?.path?.length) return node.path[0]; if (node) return null; }
-    return null;
+    v.setHidden(it.hide); v.modelRoot.updateMatrixWorld(true); // meshes only get world matrices when drawn
+    const at = (px, py) => {
+      rc.setFromCamera(new THREE.Vector2(((px - it.x) / it.w) * 2 - 1, 1 - ((py - it.y) / it.h) * 2), c);
+      for (const h of rc.intersectObjects(v.modelRoot.children, false)) { const node = h.object.userData.node; if (!node) continue; return node.path?.length ? { id: node.path[0] } : { loose: true }; }
+      return null;
+    };
+    let r = at(p.x, p.y); if (r?.id) return r;
+    // nothing (or only loose geometry) right under the cursor: look a little around it for a group
+    for (const k of [0.33, 0.66, 1]) for (let a = 0; a < 8; a++) { const q = at(p.x + Math.cos((a * Math.PI) / 4) * tol * k, p.y + Math.sin((a * Math.PI) / 4) * tol * k); if (q?.id) return q; if (!r && q) r = q; }
+    return r;
   });
 }
 export function viewCam(app, it) {
