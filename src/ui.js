@@ -685,7 +685,8 @@ export class UI {
     h += `<div class="matgroup">Colors</div><div class="swatches">${COLOR_SWATCHES.map((c) => `<button class="sw" style="background:${c}" data-color="${c}" data-name="${c}" aria-label="Color ${c}"></button>`).join('')}</div>
       <div class="row"><input type="color" id="mat-color" value="#8fa7b8" aria-label="Pick a color"><button class="btn" id="mat-addcolor">Add color</button><button class="btn" id="mat-tex">Add image texture…</button></div>`;
     if (cur && (cur.gen || cur.img)) h += `<div class="kv"><span class="k">Texture size</span><input type="text" id="mat-size" value="${esc(formatLength(cur.size[0]))}" aria-label="Texture width"></div>`;
-    if (cur && !cur.gen && !cur.img) h += `<div class="kv"><span class="k">Color</span><input type="color" id="mat-edit" value="${cur.color}"><span class="k">Opacity</span><input type="range" id="mat-op" min="0.1" max="1" step="0.05" value="${cur.opacity ?? 1}"></div>`;
+    if (cur && !cur.gen && !cur.img) h += `<div class="kv"><span class="k">Color</span><input type="color" id="mat-edit" value="${cur.color}"></div>`;
+    if (cur) { const tr = Math.round((1 - (cur.opacity ?? 1)) * 100); h += `<div class="kv"><span class="k">Transparency</span><div class="row" style="flex-wrap:nowrap;gap:8px"><input type="range" id="mat-op" min="0" max="95" step="1" value="${tr}" style="flex:1" aria-label="Transparency"><span class="empty" id="mat-op-v" style="min-width:34px;text-align:right">${tr}%</span></div></div>`; }
     el.innerHTML = h;
     el.querySelectorAll('[data-mat]').forEach((b) => b.onclick = () => app.setPaint(b.dataset.mat || null));
     el.querySelectorAll('[data-color]').forEach((b) => b.onclick = () => { const id = this.addColor(b.dataset.color); app.setPaint(id); });
@@ -693,7 +694,14 @@ export class UI {
     $('mat-tex').onclick = () => { $('file-tex').value = ''; $('file-tex').click(); };
     const sz = $('mat-size'); if (sz) { sz.onkeydown = (e) => e.stopPropagation(); sz.onchange = () => { const v = parseLength(sz.value); if (!v || v <= 0) { this.toast('Enter a length like 24" or 4\'.'); return; } const k = cur.size[1] / cur.size[0]; app.begin('Texture size'); cur.size = [v, v * k]; cur.edited = true; app.view.invalidateMaterial(cur.id); app.changed(null); }; }
     const me = $('mat-edit'); if (me) me.onchange = () => { app.begin('Edit material'); cur.color = me.value; cur.edited = true; app.view.invalidateMaterial(cur.id); this._thumbs?.delete(cur.id); app.changed(null); };
-    const mo = $('mat-op'); if (mo) mo.onchange = () => { app.begin('Edit material'); cur.opacity = +mo.value; cur.edited = true; app.view.invalidateMaterial(cur.id); app.changed(null); };
+    // transparency: live while dragging (one undo step per drag), saved when let go
+    const mo = $('mat-op');
+    if (mo) {
+      let started = false;
+      mo.addEventListener('keydown', (e) => e.stopPropagation());
+      mo.oninput = () => { if (!started) { started = true; app.begin('Material transparency'); } const op = 1 - +mo.value / 100; cur.opacity = op >= 0.999 ? undefined : op; if (cur.opacity === undefined) delete cur.opacity; cur.edited = true; $('mat-op-v').textContent = `${mo.value}%`; app.view.setMaterialOpacity(cur.id, cur.opacity ?? 1); };
+      mo.onchange = () => { started = false; app.view.invalidateMaterial(cur.id); this._thumbs?.delete(cur.id); app.changed(null); };
+    }
   }
   addColor(c) {
     const app = this.app;

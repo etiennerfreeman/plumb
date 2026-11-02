@@ -91,3 +91,24 @@ test('with a site north, the side view buttons show compass names', async () => 
   assert.equal(await labels(), 'Iso,Top,Front,Right,Back,Left');
   await page.close();
 });
+
+test('material transparency slider: live in the view, saved with the material, one undo step', async () => {
+  const t = await app.open(); const { page } = t;
+  await t.emptyModel(); await t.box();
+  await page.evaluate(() => { const m = plumb.model.root.mesh; for (const f of m.f.values()) f.mat = 'brick'; plumb.changed(plumb.model.root); plumb.setPaint('brick'); });
+  await page.waitForTimeout(400);
+  const slider = page.locator('#mat-op'); assert.equal(await slider.count(), 1, 'textured materials get the slider too');
+  assert.equal(await slider.inputValue(), '0');
+  await slider.evaluate((el) => { for (const v of [10, 30, 60]) { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); } el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForTimeout(400);
+  assert.ok(Math.abs(await page.evaluate(() => plumb.model.materials.get('brick').opacity) - 0.4) < 1e-9);
+  assert.equal(await page.locator('#mat-op-v').textContent(), '60%');
+  const live = await page.evaluate(() => { const ms = [...plumb.view.matCache].filter(([k]) => k.startsWith('brick|front|0')).map(([, m]) => [m.transparent, +m.opacity.toFixed(2)]); return ms[0]; });
+  assert.deepEqual(live, [true, 0.4]);
+  const saved = await page.evaluate(() => plumb.model.serialize().materials.find((m) => m.id === 'brick')?.opacity);
+  assert.ok(Math.abs(saved - 0.4) < 1e-9, 'saved in the project');
+  await page.evaluate(() => plumb.undo()); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => plumb.model.materials.get('brick').opacity ?? 1), 1, 'one undo restores it');
+  assert.deepEqual(t.errors, []);
+  await page.close();
+});

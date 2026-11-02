@@ -370,6 +370,17 @@ export class View {
     }
     this.texCache.set(mat.id, t); return t;
   }
+  // live opacity while a slider moves: adjust the materials already built instead of rebuilding them
+  setMaterialOpacity(id, opacity) {
+    const st = STYLES[this.style];
+    for (const [k, m] of this.matCache) {
+      if (!k.startsWith(id + '|') || k.endsWith('|1')) continue; // faded copies keep their fade
+      const want = opacity < 1 || st.faces === 'xray'; const op = st.faces === 'xray' ? 0.45 * opacity + 0.05 : opacity;
+      if (m.transparent !== want) { m.transparent = want; m.needsUpdate = true; }
+      m.opacity = want ? op : 1; m.depthWrite = !want;
+    }
+    this.invalidate(true);
+  }
   invalidateMaterial(id) { this.texCache.delete(id); for (const [k, m] of this.matCache) if (k.startsWith(id + '|')) { m.dispose(); this.matCache.delete(k); } }
 
   material(id, side, faded) {
