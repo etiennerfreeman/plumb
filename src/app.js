@@ -526,7 +526,7 @@ export class App {
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId); this.ui.closeMenus();
       const p = pos(e);
-      if (e.button === 1) { e.preventDefault(); navDrag = { last: p, pivot: this.view.pointUnder(p.x, p.y), pan: e.shiftKey }; this.ui.viewportEl.classList.toggle('panning', e.shiftKey); this.ui.viewportEl.classList.toggle('orbiting', !e.shiftKey); return; }
+      if (e.button === 1) { e.preventDefault(); navDrag = { last: p, pivot: this.view.pointUnder(p.x, p.y).clone(), pan: e.shiftKey }; this.ui.viewportEl.classList.toggle('panning', e.shiftKey); this.ui.viewportEl.classList.toggle('orbiting', !e.shiftKey); return; }
       if (e.button !== 0) return;
       down = { x: p.x, y: p.y, t: performance.now() };
       this.tool.down(p);
@@ -535,8 +535,8 @@ export class App {
     el.addEventListener('pointermove', (e) => {
       const p = pos(e); this.mouse = p;
       if (navDrag) {
-        if (navDrag.pan || e.shiftKey) this.view.pan(p.x - navDrag.last.x, p.y - navDrag.last.y);
-        else this.view.orbit(p.x - navDrag.last.x, p.y - navDrag.last.y, navDrag.pivot);
+        if (navDrag.pan || e.shiftKey) { if (!navDrag.grab) navDrag.grab = navDrag.pan ? navDrag.pivot : this.view.pointUnder(p.x, p.y).clone(); this.view.grabPan(navDrag.grab, p.x, p.y); } // the grabbed point stays under the cursor
+        else { navDrag.grab = null; this.view.orbit(p.x - navDrag.last.x, p.y - navDrag.last.y, navDrag.pivot); }
         navDrag.last = p; this.tool.move(p); return;
       }
       if (this.shiftDown && !this.shiftLock && this.lastInf?.type === 'axis' && this.lastInf.axis) this.shiftLock = this.lastInf.axis;

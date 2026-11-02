@@ -1063,13 +1063,14 @@ class EraserTool extends Tool {
 class OrbitTool extends Tool {
   status() { return 'Drag to orbit around the point under the cursor. Shift-drag pans.'; }
   down(e) { this.last = e; this.pivot = this.view.pointUnder(e.x, e.y); }
-  move(e) { if (!this.last) return; if (e.shiftKey) this.view.pan(e.x - this.last.x, e.y - this.last.y); else this.view.orbit(e.x - this.last.x, e.y - this.last.y, this.pivot); this.last = e; }
-  up() { this.last = null; }
+  move(e) { if (!this.last) return; if (e.shiftKey) { if (!this.grab) this.grab = this.view.pointUnder(e.x, e.y); this.view.grabPan(this.grab, e.x, e.y); } else { this.grab = null; this.view.orbit(e.x - this.last.x, e.y - this.last.y, this.pivot); } this.last = e; }
+  up() { this.last = null; this.grab = null; }
 }
 class PanTool extends Tool {
-  status() { return 'Drag to pan the view.'; }
-  down(e) { this.last = e; }
-  move(e) { if (!this.last) return; this.view.pan(e.x - this.last.x, e.y - this.last.y); this.last = e; }
+  status() { return 'Drag to pan: the point you grab stays under the cursor.'; }
+  // grab the point under the cursor (on a face, else the ground or the target depth) and keep it there
+  down(e) { this.last = e; this.anchor = this.view.pointUnder(e.x, e.y).clone(); }
+  move(e) { if (!this.last) return; this.view.grabPan(this.anchor, e.x, e.y); this.last = e; }
   up() { this.last = null; }
 }
 class ZoomTool extends Tool {

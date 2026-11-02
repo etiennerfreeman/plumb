@@ -211,6 +211,15 @@ export class View {
     const d = right.multiplyScalar(-dx * s).add(up.multiplyScalar(dy * s));
     cam.position.add(d); this.target.add(d); this.invalidate(true);
   }
+  // grab panning: keep a world point (picked when the drag began) exactly under the cursor
+  grabPan(anchor, x, y) {
+    this.camera.updateMatrixWorld(); this.syncOrtho?.(); this.camera.updateProjectionMatrix?.();
+    const dir = new V3(0, 0, -1).applyQuaternion(this.persp.quaternion);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(dir, anchor);
+    const q = new V3(); if (!this.ray(x, y).ray.intersectPlane(plane, q)) return;
+    const d = anchor.clone().sub(q); if (!isFinite(d.x) || d.lengthSq() < 1e-18) return;
+    this.persp.position.add(d); this.target.add(d); this.invalidate(true);
+  }
   pointUnder(x, y) {
     const hit = this.pickFace(x, y);
     if (hit) return hit.point;

@@ -112,3 +112,26 @@ test('material transparency slider: live in the view, saved with the material, o
   assert.deepEqual(t.errors, []);
   await page.close();
 });
+
+test('pan keeps the grabbed point under the cursor, in perspective and parallel, near and far', async () => {
+  const t = await app.open(); const { page } = t;
+  await t.emptyModel(); await t.box();
+  // a far-away second box makes the old pan speed (taken at the camera target) wrong for the near one
+  await page.evaluate(() => { const V3 = plumb.view.camera.position.constructor; const m = plumb.model.root.mesh; const ids = [[3000, 3000, 0], [3060, 3000, 0], [3060, 3040, 0], [3000, 3040, 0]].map(([x, y, z]) => m.newVert(new V3(x, y, z))); m.pushPull(m.addFace(ids, [], {}, new V3(0, 0, -1)), -30); plumb.changed(plumb.model.root); plumb.view.setView('iso'); plumb.view.zoomExtents(); });
+  await page.waitForTimeout(1000);
+  for (const ortho of [false, true]) {
+    await page.evaluate((o) => plumb.view.setProjection(o), ortho); await page.waitForTimeout(500);
+    await page.keyboard.press('Escape'); await page.keyboard.press('h');
+    for (const target of [[30, 20, 30], [3030, 3020, 30]]) {
+      await page.evaluate(() => plumb.view.zoomExtents()); await page.waitForTimeout(700);
+      const a = await t.modelPt(...target);
+      await page.mouse.move(a.x, a.y); await page.mouse.down();
+      const path = [[60, 20], [140, -50], [210, 90]];
+      for (const [dx, dy] of path) await page.mouse.move(a.x + dx, a.y + dy, { steps: 5 });
+      await page.mouse.up(); await page.waitForTimeout(200);
+      const b = await t.modelPt(...target); const [dx, dy] = path.at(-1);
+      assert.ok(Math.hypot(b.x - (a.x + dx), b.y - (a.y + dy)) < 1.5, `${ortho ? 'parallel' : 'perspective'}: point ${target} ended ${Math.hypot(b.x - a.x - dx, b.y - a.y - dy).toFixed(2)}px from the cursor`);
+    }
+  }
+  await page.close();
+});
