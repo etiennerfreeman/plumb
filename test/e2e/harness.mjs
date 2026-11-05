@@ -28,7 +28,7 @@ export async function startApp() {
   const server = await serve(); const port = server.address().port;
   const browser = await chromium.launch({ executablePath: CHROME, args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
   async function open() {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }); const page = await ctx.newPage(); page.once('close', () => { if (!ctx.pages().length) ctx.close().catch(() => {}); });
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${port}/test/index.html`);
     await page.evaluate(() => { try { localStorage.clear(); } catch (e) { /* ignore */ } });

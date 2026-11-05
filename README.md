@@ -9,9 +9,12 @@ Models (3D, SketchUp-style) and Sheets (layout, LayOut-style), with takeoffs and
 - `electron/` — the thin Mac shell (`main.js`, `preload.js`). It lives inside
   `Plumb.app/Contents/Resources/app/` on the Mac and loads `<Plumb folder>/app/plumb.html`.
 - `build.mjs` — builds `dist/plumb.html` (web, three.js from CDN), `dist/app/plumb.html`
-  (Mac app, everything inlined) and `test/index.html` (local test page).
+  (Mac app, everything inlined), `dist/viewer/index.html` (hosted viewer for share links) and
+  `test/index.html` (local test page).
+- `docs/` — sharing setup (`sharing-setup.md`) and the Supabase script (`supabase-setup.sql`).
 - `test/unit/` — fast geometry and data tests in plain Node.
 - `test/e2e/` — browser tests (Playwright + Chromium) against the built test page.
+- `test/sql/` — checks the Supabase script in a throwaway Postgres (run by the unit tests when Postgres is installed).
 - `test/legacy/` — the original one-off check scripts, kept for reference; not part of the suite.
 
 ## Commands

@@ -97,6 +97,7 @@ export class View {
     this.axesG = this.makeAxes(); this.scene.add(this.axesG);
     this.guidesG = new THREE.Group(); this.scene.add(this.guidesG);
     this.dimsG = new THREE.Group(); this.scene.add(this.dimsG);
+    this.commentsG = new THREE.Group(); this.scene.add(this.commentsG); this.comments = [];
     this.edgesG = new THREE.Group(); this.scene.add(this.edgesG);
     this.overlay = new THREE.Group(); this.scene.add(this.overlay);
     this.trackG = new THREE.Group(); this.scene.add(this.trackG);
@@ -306,7 +307,7 @@ export class View {
     this.ground.visible = this.opts.ground && st.bg === 'sky' && !bgo;
     this.shadowCatcher.visible = this.shadows && !this.ground.visible;
     this.axesG.visible = this.opts.axes && !this.offscreen;
-    this.guidesG.visible = this.dimsG.visible = this.overlay.visible = this.selG.visible = this.trackG.visible = !this.offscreen;
+    this.guidesG.visible = this.dimsG.visible = this.commentsG.visible = this.overlay.visible = this.selG.visible = this.trackG.visible = !this.offscreen;
     this.sun.castShadow = this.shadows;
     this.renderer.shadowMap.needsUpdate = true;
     for (const m of this.matCache.values()) m.dispose();
@@ -770,6 +771,27 @@ export class View {
       pts.push(g.p.clone().addScaledVector(r, -s).addScaledVector(u, s), g.p.clone().addScaledVector(r, s).addScaledVector(u, -s));
     }
     if (pts.length) { const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#222' })); l.userData.gp = true; this.guidesG.add(l); }
+  }
+
+  // review comments on a shared model: a dot on the part, a leader, and a numbered note
+  setComments(list, opts = {}) { this.comments = list || []; this.commentOpts = opts; this.updateComments(); this.invalidate(true); }
+  updateComments() {
+    for (const o of [...this.commentsG.children]) { o.geometry?.dispose(); if (o.element) o.element.remove(); this.commentsG.remove(o); }
+    const segs = []; const o = this.commentOpts || {};
+    this.comments.forEach((c, i) => {
+      if (c.resolved && !o.showResolved) return;
+      const a = new V3().fromArray(c.anchor), b = new V3().fromArray(c.label); segs.push(a, b);
+      const dot = document.createElement('div'); dot.className = 'cm-dot' + (c.resolved ? ' done' : ''); const d = new CSS2DObject(dot); d.position.copy(a); this.commentsG.add(d);
+      const el = document.createElement('div'); el.className = 'cm-note' + (c.resolved ? ' done' : '') + (o.active === c.id ? ' on' : ''); el.dataset.comment = c.id;
+      const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+      el.innerHTML = `<b>${i + 1}</b><span>${esc(c.body)}</span>${c.author ? `<i>${esc(c.author)}</i>` : ''}`;
+      if (o.onClick) el.addEventListener('click', (ev) => { ev.stopPropagation(); o.onClick(c, ev); });
+      const lab = new CSS2DObject(el); lab.position.copy(b); this.commentsG.add(lab);
+    });
+    if (segs.length) {
+      const g = new THREE.BufferGeometry().setFromPoints(segs);
+      const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#e0702a', depthTest: false, transparent: true, opacity: 0.95 })); l.renderOrder = 10; this.commentsG.add(l);
+    }
   }
 
   updateDims() {

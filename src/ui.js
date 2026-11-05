@@ -36,6 +36,7 @@ export const ICONS = {
   move: ic('<path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>'),
   rotate: ic('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>'),
   scale: ic('<rect x="3.5" y="10.5" width="10" height="10"/><path d="M3.5 4.5v2M3.5 3.5h3M10 3.5h3M17 3.5h3.5v3.5M20.5 10v3"/><path d="m11 13 8-8M14 5h5v5"/>'),
+  comment: ic('<path d="M4 5.5h16v10H10l-4.5 4v-4H4z"/><path d="M8 9.5h8M8 12h5"/>'),
   tape: ic('<path d="M4 8.5A4.5 4.5 0 0 1 8.5 4h3a4.5 4.5 0 0 1 0 9H8.5"/><circle cx="9.5" cy="8.5" r="1.6"/><path d="M8.5 13H21v4H8.5z"/><path d="M12 13v2M15 13v2M18 13v2"/>'),
   dimension: ic('<path d="M4 7v10M20 7v10M4 12h16"/><path d="m6 14 3-4M15 14l3-4"/>'),
   section: ic('<path d="M4 7l8-4 8 4v10l-8 4-8-4z" stroke-dasharray="2.5 2"/><path d="M12 3v18"/><path d="m15 9 4-1-1 4"/>'),
@@ -91,9 +92,10 @@ export class UI {
   deliverText(name, text, kind) { return deliver(this, name, text, kind); }
   openEstimate(scope, onClose) { openEstimate(this, this.app, scope, onClose); }
 
-  buildTools() {
+  buildTools(only = null) {
     let h = '';
-    for (const [grp, items] of TOOLS) {
+    const groups = only ? [...TOOLS.map(([g, items]) => [g, items.filter(([id]) => only.includes(id))]), ['Review', [['comment', 'Comment', 'N']]]].filter(([, items]) => items.length) : TOOLS;
+    for (const [grp, items] of groups) {
       h += `<div class="grp">${grp}</div>`;
       for (const [id, name, key] of items) h += `<button class="tool" data-tool="${id}" title="${name}${key ? ' (' + key + ')' : ''}" aria-label="${name}">${ICONS[id]}${key && key.length === 1 ? `<kbd>${key}</kbd>` : ''}</button>`;
     }
@@ -198,6 +200,7 @@ export class UI {
       return;
     }
     const hasInst = s.insts.size > 0; const n = app.selCount();
+    if (app.viewer) { const items = [{ label: 'Hide', disabled: !hasInst, run: () => app.hideSelection() }, { label: 'Show all', run: () => app.unhideAll() }, '-', { label: 'Comment here…', run: () => app.setTool('comment') }, { label: 'Zoom extents', run: () => app.view.zoomExtents() }]; this.menu(x, y, items); return; }
     const one = hasInst && s.insts.size === 1 ? def.insts.find((i) => s.insts.has(i.id)) : null;
     const items = [];
     const oneDef = one && app.model.def(one.def);
@@ -229,6 +232,9 @@ export class UI {
     else if (c === 'redo') app.redo();
     else if (c === 'extents') app.view.zoomExtents();
     else if (c === 'estimate') this.openEstimate();
+    else if (c === 'share') app.sharing?.open();
+    else if (c === 'v-hide') app.hideSelection();
+    else if (c === 'v-showall') app.unhideAll();
     else if (c === 'view-to-drawing') this.viewToDrawing();
     else if (c === 'send-to') sendMenu(this, app, r.left, r.bottom + 4);
     else if (c === 'help') this.help(true);
@@ -443,7 +449,7 @@ export class UI {
     if (c === 'save') this.save(); else if (c === 'saveas') this.save(true); else if (c === 'open') this.open();
     else if (c === 'new') this.confirm('Start a new project?', 'The current project will be cleared. Save it first if you want to keep it.', 'Start new', () => { this.app.newModel(); this.app.filePath = null; this.syncNative(); });
   }
-  autosave(now = false) { if (this.recoveryBlocked) return; // the working copy on disk is from a newer Plumb: never overwrite it
+  autosave(now = false) { if (this.app?.viewer) return; // a shared-model viewer never stores anything if (this.recoveryBlocked) return; // the working copy on disk is from a newer Plumb: never overwrite it
     if (now) { const json = JSON.stringify(this.app.model.serialize()); if (native) return native.writeRecovery(json, this.app.filePath || null); try { localStorage.setItem('plumb-autosave', json); } catch (e) {} return; }
     clearTimeout(this._th); this._th = setTimeout(() => { if (this.app.mode === 'model' && !this.app.tool.busy) { this.app.captureThumb(); this.renderModelStrip(); } }, 1500);
     clearTimeout(this._as);

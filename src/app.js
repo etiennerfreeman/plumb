@@ -302,6 +302,7 @@ export class App {
   // ---------- tools ----------
   setTool(name) {
     if (!this.tools[name]) return;
+    if (this.viewer && !['select', 'orbit', 'pan', 'zoom', 'tape', 'dimension', 'comment'].includes(name)) return; // a shared model can't be changed
     this.clearTrack();
     if (this.dwEdit) {
       const sub = { select: 'select', move: 'move', rotate: 'rotate', scale: 'scale', eraser: 'eraser', dwedit: 'select' }[name];
@@ -582,6 +583,12 @@ export class App {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) && t.id !== 'vcb-input') return;
     const mod = e.metaKey || e.ctrlKey;
+    // a shared-model viewer: only looking around, measuring and commenting
+    if (this.viewer) {
+      if (mod && !/^(z|y|a)$/i.test(e.key) && !/^Digit[1-7]$/.test(e.code || '') && !/^[1-7]$/.test(e.key)) return;
+      if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && !this.ui.vcbBuffer) { e.preventDefault(); return; }
+      if (!mod && /^[a-zA-Z]$/.test(e.key) && !this.ui.vcbBuffer) { const k = { t: 'tape', d: 'dimension', o: 'orbit', h: 'pan', z: 'zoom', n: 'comment' }[e.key]; if (e.key === 'Z') { this.view.zoomExtents(); return; } if (k) { e.preventDefault(); this.setTool(k); } return; }
+    }
     if (mod) {
       const k = e.key.toLowerCase();
       const map = { z: () => (e.shiftKey ? this.redo() : this.undo()), y: () => this.redo(), a: () => (this.dwEdit ? this.tools.dwedit.selectAll() : this.selectAll()), c: () => this.copySel(), x: () => this.copySel(true), v: () => this.paste(), s: () => this.ui.save(), o: () => this.ui.open(), g: () => this.makeGroup(e.shiftKey ? 'component' : 'group') };

@@ -970,6 +970,29 @@ class TapeTool extends Tool {
   key(e) { if (e.key === 'Escape' && this.a) { this.reset(); return true; } return false; }
 }
 
+// ============ Comment (shared-model viewer) ============
+// click the part the comment is about, then where its note should sit; a leader joins the two
+class CommentTool extends Tool {
+  reset() { this.a = null; this.view.setPreview(); }
+  get busy() { return !!this.a; }
+  status() { return this.a ? 'Click where the note should go (Esc to cancel).' : 'Click the part you want to comment on.'; }
+  plane() { const d = new V3(0, 0, -1).applyQuaternion(this.view.camera.quaternion); return { n: d.negate(), p: this.a }; }
+  move(e) {
+    const app = this.app;
+    if (!this.a) { app.ui.marker(app.infer(e)); return; }
+    const p = rayPlane(this.view, e, this.plane().n, this.a) || this.a; this.cur = p;
+    app.ui.marker(null); this.view.setPreview([{ a: this.a, b: p, color: '#e0702a', width: 2 }]);
+  }
+  click(e) {
+    const app = this.app;
+    if (!this.a) { const inf = app.infer(e); this.a = inf.p.clone(); return; }
+    const label = rayPlane(this.view, e, this.plane().n, this.a) || this.a.clone().add(new V3(0, 0, 24));
+    const anchor = this.a; this.reset();
+    app.onComment?.({ anchor: anchor.toArray(), label: label.toArray() });
+  }
+  key(e) { if (e.key === 'Escape' && this.a) { this.reset(); return true; } return false; }
+}
+
 // ============ Dimension ============
 class DimensionTool extends Tool {
   reset() { this.a = null; this.b = null; this.app.tempDim = null; this.view.setPreview(); this.view.invalidate(true); }
@@ -1327,7 +1350,7 @@ export function makeTools(app) {
     pushpull: new PushPullTool(app), offset: new OffsetTool(app), followme: new FollowMeTool(app),
     move: new MoveTool(app), rotate: new RotateTool(app), scale: new ScaleTool(app),
     tape: new TapeTool(app), dimension: new DimensionTool(app), paint: new PaintTool(app), eraser: new EraserTool(app),
-    orbit: new OrbitTool(app), pan: new PanTool(app), zoom: new ZoomTool(app), place: new PlaceTool(app), placedrawing: new PlaceDrawingTool(app), section: new SectionTool(app),
+    comment: new CommentTool(app), orbit: new OrbitTool(app), pan: new PanTool(app), zoom: new ZoomTool(app), place: new PlaceTool(app), placedrawing: new PlaceDrawingTool(app), section: new SectionTool(app),
     dwedit: new DwEditTool(app), plant: new PlantTool(app), libplace: new LibPlaceTool(app), divide: new DivideTool(app), array: new ArrayTool(app),
   };
 }

@@ -1,0 +1,30 @@
+-- Run against a scratch Postgres made to look like Supabase (roles anon/authenticated, pgcrypto in "extensions").
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+\set QUIET on
+-- publishing creates a share and returns version 1; publishing again with the same key bumps it
+set role anon;
+select 'publish1=' || plumb_publish('abcdefghijklmnopqrstuv', 'k_0123456789abcdefghijklmn', 'Deck', '{"a":1}');
+select 'publish2=' || plumb_publish('abcdefghijklmnopqrstuv', 'k_0123456789abcdefghijklmn', 'Deck', '{"a":2}');
+select 'get=' || title || ':' || data || ':' || version from plumb_get_share('abcdefghijklmnopqrstuv');
+select 'version=' || plumb_share_version('abcdefghijklmnopqrstuv');
+-- a wrong key can't overwrite it
+do $$ begin perform plumb_publish('abcdefghijklmnopqrstuv', 'wrong_key_wrong_key_wrong_key', 'X', 'evil'); raise exception 'should have failed'; exception when others then if sqlerrm not like '%wrong edit key%' then raise; end if; end $$;
+select 'still=' || data from plumb_get_share('abcdefghijklmnopqrstuv');
+-- tables can't be read or written directly
+do $$ begin perform * from plumb_shares; raise exception 'direct read allowed'; exception when insufficient_privilege then null; end $$;
+do $$ begin insert into plumb_comments(share_id, body, anchor, label) values ('abcdefghijklmnopqrstuv', 'x', '{}', '{}'); raise exception 'direct write allowed'; exception when insufficient_privilege then null; end $$;
+do $$ begin perform plumb_key_ok('abcdefghijklmnopqrstuv', 'x'); raise exception 'key check exposed'; exception when insufficient_privilege then null; end $$;
+-- comments
+select 'comment=' || body from plumb_add_comment('abcdefghijklmnopqrstuv', 'Ann', 'Raise this rail', '[1,2,3]', '[4,5,6]');
+do $$ begin perform plumb_add_comment('nosuchshare_nosuchshare', 'Ann', 'x', '[]', '[]'); raise exception 'comment on missing share'; exception when others then if sqlerrm not like '%share not found%' then raise; end if; end $$;
+select 'comments=' || count(*) from plumb_comments('abcdefghijklmnopqrstuv');
+do $$ declare c uuid; begin select id into c from plumb_comments('abcdefghijklmnopqrstuv') limit 1;
+  begin perform plumb_resolve_comment('abcdefghijklmnopqrstuv', 'wrong_key_wrong_key_wrong_key', c, true); raise exception 'resolve with wrong key'; exception when others then if sqlerrm not like '%wrong edit key%' then raise; end if; end;
+  perform plumb_resolve_comment('abcdefghijklmnopqrstuv', 'k_0123456789abcdefghijklmn', c, true); end $$;
+select 'resolved=' || resolved from plumb_comments('abcdefghijklmnopqrstuv');
+-- stopping the share removes it and its comments
+select 'unshare=' || coalesce(plumb_unshare('abcdefghijklmnopqrstuv', 'k_0123456789abcdefghijklmn')::text, 'ok');
+select 'after=' || count(*) from plumb_get_share('abcdefghijklmnopqrstuv');
+select 'after_comments=' || count(*) from plumb_comments('abcdefghijklmnopqrstuv');
