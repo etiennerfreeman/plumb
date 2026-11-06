@@ -68,22 +68,41 @@ export class SupabaseShares {
   async addComment(id, c) { return this.rpc('plumb_add_comment', { p_id: id, p_author: c.author, p_body: c.body, p_anchor: c.anchor, p_label: c.label }); }
   async resolve(id, editKey, cid, resolved) { await this.rpc('plumb_resolve_comment', { p_id: id, p_key: editKey, p_comment: cid, p_resolved: resolved }); }
   async deleteComment(id, editKey, cid) { await this.rpc('plumb_delete_comment', { p_id: id, p_key: editKey, p_comment: cid }); }
-  // live: Supabase Realtime broadcast on "plumb-<id>", plus a 20 s version poll in case the socket drops
+  async chat(id) { return (await this.rpc('plumb_chat', { p_id: id })) || []; }
+  async addChat(id, m, editKey = null) { return this.rpc('plumb_add_chat', { p_id: id, p_author: m.author, p_body: m.body, p_key: editKey || null }); }
+  // live: Supabase Realtime broadcast on "plumb-<id>", plus a 20 s version poll in case the socket drops.
+  // Returns an unsubscribe function with .send(event, payload) for messages to everyone else on the share.
   subscribe(id, on) {
-    let ws = null, hb = null, closed = false, ref = 1; const topic = `realtime:plumb-${id}`;
+    let ws = null, hb = null, closed = false, ref = 1, joined = false, joinRef = null, joinWait = null; const topic = `realtime:plumb-${id}`; const queue = [];
+    const raw = (o) => { try { ws.send(JSON.stringify(o)); } catch (e) { /* reconnects below */ } };
+    const ready = () => { if (joined) return; joined = true; clearTimeout(joinWait); while (queue.length) raw(queue.shift()); on('joined', {}); };
     const open = () => {
       if (closed) return;
       try { ws = new WebSocket(`${this.url.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(this.key)}&vsn=1.0.0`); } catch (e) { return; }
-      ws.onopen = () => { ws.send(JSON.stringify({ topic, event: 'phx_join', payload: { config: { broadcast: { self: false } } }, ref: String(ref++) })); hb = setInterval(() => { try { ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(ref++) })); } catch (e) { /* reconnects below */ } }, 25000); };
-      ws.onmessage = (m) => { try { const j = JSON.parse(m.data); if (j.event === 'broadcast' && j.payload?.event) on(j.payload.event, j.payload.payload || {}); } catch (e) { /* not ours */ } };
-      ws.onclose = () => { clearInterval(hb); if (!closed) setTimeout(open, 4000); };
+      ws.onopen = () => {
+        joinRef = String(ref++); raw({ topic, event: 'phx_join', payload: { config: { broadcast: { self: false } } }, ref: joinRef });
+        joinWait = setTimeout(ready, 2000); // in case the join reply looks different than expected
+        hb = setInterval(() => raw({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(ref++) }), 25000);
+      };
+      ws.onmessage = (m) => {
+        try {
+          const j = JSON.parse(m.data);
+          if (j.event === 'phx_reply' && j.ref === joinRef) { if (j.payload?.status === 'ok') ready(); return; }
+          if (j.event === 'broadcast' && j.payload?.event) on(j.payload.event, j.payload.payload || {});
+        } catch (e) { /* not ours */ }
+      };
+      ws.onclose = () => { clearInterval(hb); clearTimeout(joinWait); joined = false; if (!closed) setTimeout(open, 4000); };
     };
     open();
-    this._send = (event, payload) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ topic, event: 'broadcast', payload: { type: 'broadcast', event, payload }, ref: String(ref++) })); };
+    const send = (event, payload) => {
+      const o = { topic, event: 'broadcast', payload: { type: 'broadcast', event, payload }, ref: String(ref++) };
+      if (joined && ws?.readyState === 1) raw(o); else if (queue.length < 30) queue.push(o);
+    };
+    this._send = send;
     const poll = setInterval(() => on('poll', {}), 20000);
-    return () => { closed = true; clearInterval(poll); clearInterval(hb); try { ws?.close(); } catch (e) { /* gone */ } };
+    return Object.assign(() => { closed = true; clearInterval(poll); clearInterval(hb); clearTimeout(joinWait); if (this._send === send) this._send = null; try { ws?.close(); } catch (e) { /* gone */ } }, { send });
   }
-  notify(id, event, payload = {}) { this._send?.(event, payload); if (!this._send) { const s = this.subscribe(id, () => {}); setTimeout(() => { this._send?.(event, payload); setTimeout(s, 1500); }, 1500); } }
+  notify(id, event, payload = {}) { if (this._send) { this._send(event, payload); return; } const s = this.subscribe(id, () => {}); s.send(event, payload); setTimeout(s, 3000); }
 }
 
 // Stand-in that keeps shares in this browser (localStorage) and tells other tabs over BroadcastChannel.
@@ -98,12 +117,20 @@ export class MemoryShares {
     const s = this._get('share:' + id, null); if (s && s.key !== editKey) throw new Error('wrong edit key');
     const n = { id, key: editKey, title, data, version: (s?.version || 0) + 1, updated_at: new Date().toISOString() }; this._set('share:' + id, n); return n.version;
   }
-  async unshare(id, editKey) { const s = await this.get(id); if (s && s.key === editKey) { this._set('share:' + id, null); this._set('comments:' + id, []); } }
+  async unshare(id, editKey) { const s = await this.get(id); if (s && s.key === editKey) { this._set('share:' + id, null); this._set('comments:' + id, []); this._set('chat:' + id, []); } }
   async comments(id) { return this._get('comments:' + id, []); }
   async addComment(id, c) { if (!(await this.get(id))) throw new Error('share not found'); const list = this._get('comments:' + id, []); const n = { id: token(10), share_id: id, author: c.author, body: c.body, anchor: c.anchor, label: c.label, resolved: false, created_at: new Date().toISOString() }; list.push(n); this._set('comments:' + id, list); return n; }
   async resolve(id, editKey, cid, resolved) { const s = await this.get(id); if (!s || s.key !== editKey) throw new Error('wrong edit key'); const list = this._get('comments:' + id, []); for (const c of list) if (c.id === cid) c.resolved = resolved; this._set('comments:' + id, list); }
   async deleteComment(id, editKey, cid) { const s = await this.get(id); if (!s || s.key !== editKey) throw new Error('wrong edit key'); this._set('comments:' + id, this._get('comments:' + id, []).filter((c) => c.id !== cid)); }
-  subscribe(id, on) { const f = (m) => { if (m.data?.id === id) on(m.data.event, m.data.payload || {}); }; this.bc?.addEventListener('message', f); const poll = setInterval(() => on('poll', {}), 3000); return () => { clearInterval(poll); this.bc?.removeEventListener('message', f); }; }
+  async chat(id) { return this._get('chat:' + id, []); }
+  async addChat(id, m, editKey = null) { const s = await this.get(id); if (!s) throw new Error('share not found'); const list = this._get('chat:' + id, []); const n = { id: token(10), share_id: id, author: m.author, body: m.body, owner: !!editKey && s.key === editKey, created_at: new Date().toISOString() }; list.push(n); this._set('chat:' + id, list); return n; }
+  subscribe(id, on) {
+    // each subscription gets its own channel object, so it hears the other pages (and other subscriptions here) but not itself
+    const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('plumb-memory-shares') : null;
+    bc?.addEventListener('message', (m) => { if (m.data?.id === id) on(m.data.event, m.data.payload || {}); });
+    const poll = setInterval(() => on('poll', {}), 3000); setTimeout(() => on('joined', {}), 0);
+    return Object.assign(() => { clearInterval(poll); bc?.close(); }, { send: (event, payload = {}) => bc?.postMessage({ id, event, payload }) });
+  }
   notify(id, event, payload = {}) { this.bc?.postMessage({ id, event, payload }); }
 }
 

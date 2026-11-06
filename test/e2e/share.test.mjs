@@ -86,3 +86,68 @@ test('stopping sharing ends the link', async () => {
   assert.match(await v.locator('#doc-name').textContent(), /no longer shared/);
   await v.close(); await t.page.close();
 });
+
+test('presence: the designer’s screen glows while someone looks, and each sees the other’s camera', async () => {
+  const t = await app.open(); const link = await ownerWithShare(t);
+  await t.page.locator('.modal [data-x]').click();
+  const { v, errors } = await openViewer(t, link);
+  await t.page.waitForFunction(() => document.body.classList.contains('watched'), null, { timeout: 15000 });
+  assert.equal(await t.page.evaluate(() => plumb.view.peers.length), 1, 'a floating camera for the reviewer');
+  assert.equal(await t.page.evaluate(() => plumb.view.peersG.children.length > 0), true);
+  await v.waitForFunction(() => plumb.view.peers.some((p) => p.role === 'owner'), null, { timeout: 15000 });
+  assert.equal(await v.evaluate(() => document.body.classList.contains('watched')), false, 'only the designer gets the glow');
+  // the reviewer looks from the top; the designer sees their camera move there
+  await v.evaluate(() => plumb.view.setView('top')); await v.waitForTimeout(700);
+  const want = await v.evaluate(() => plumb.view.getPose().pos.map((n) => Math.round(n)));
+  await t.page.waitForFunction((w) => { const p = plumb.view.peers[0]; return p && p.cam.pos.map(Math.round).join() === w.join(); }, want, { timeout: 10000 });
+  // clicking their badge shows the model from their camera
+  await t.page.bringToFront(); await t.page.locator('#peers .peer').click(); await t.page.waitForTimeout(700);
+  assert.deepEqual(await t.page.evaluate(() => plumb.view.getPose().pos.map((n) => Math.round(n))), want);
+  // they leave: the glow goes
+  await v.close({ runBeforeUnload: true });
+  await t.page.waitForFunction(() => !document.body.classList.contains('watched'), null, { timeout: 25000 });
+  assert.deepEqual(errors, []);
+  await t.page.close();
+});
+
+test('chat: reviewer and designer talk, and the conversation is kept for people who come later', async () => {
+  const t = await app.open(); const link = await ownerWithShare(t);
+  await t.page.locator('.modal [data-x]').click();
+  const { v } = await openViewer(t, link);
+  await v.locator('#chat-pill').click();
+  await v.locator('#chat-name').fill('Ann'); await v.locator('#chat-input').fill('Love the deck!'); await v.locator('#chat-input').press('Enter');
+  await t.page.waitForFunction(() => document.getElementById('chat-badge').textContent === '1', null, { timeout: 10000 });
+  await t.page.locator('#chat-pill').click();
+  assert.match(await t.page.locator('#chat-list').textContent(), /Ann.*Love the deck!/s);
+  await t.page.locator('#chat-input').fill('Thanks Ann'); await t.page.locator('#chat-input').press('Enter');
+  await v.waitForFunction(() => /Thanks Ann/.test(document.getElementById('chat-list').textContent), null, { timeout: 10000 });
+  assert.match(await v.locator('.chat-msg.owner').textContent(), /Designer/);
+  // someone opening the link later sees both messages
+  const { v: v2 } = await openViewer(t, link);
+  await v2.locator('#chat-pill').click();
+  await v2.waitForFunction(() => document.querySelectorAll('.chat-msg').length === 2, null, { timeout: 10000 });
+  await v.close(); await v2.close(); await t.page.close();
+});
+
+test('a new comment notifies the designer, and the notification brings the camera to it', async () => {
+  const t = await app.open(); const link = await ownerWithShare(t);
+  await t.page.locator('.modal [data-x]').click();
+  const { v } = await openViewer(t, link);
+  await v.evaluate(() => plumb.onComment({ anchor: [60, 40, 30], label: [90, 60, 50] }));
+  await v.locator('#cm-body').fill('Can this corner be rounded?'); await v.locator('#cm-name').fill('Ben'); await v.locator('[data-ok]').click();
+  await t.page.bringToFront();
+  await t.page.waitForSelector('#notif-stack .notif', { timeout: 15000 });
+  assert.match(await t.page.locator('#notif-stack .notif').textContent(), /Ben commented.*Can this corner be rounded\?/s);
+  assert.equal(await t.page.locator('#notif-badge').textContent(), '1');
+  assert.equal(await v.locator('#notif-stack .notif').count(), 0, 'the reviewer isn’t notified of their own comment');
+  await t.page.locator('#notif-stack .notif').click();
+  await t.page.locator('#notif-stack .notif [data-go]').click(); await t.page.waitForTimeout(700);
+  const target = await t.page.evaluate(() => plumb.view.target.toArray());
+  const want = [60 + 30 * 0.35, 40 + 20 * 0.35, 30 + 20 * 0.35];
+  assert.ok(target.every((n, i) => Math.abs(n - want[i]) < 0.5), `camera looks at the comment: ${target}`);
+  assert.equal(await t.page.locator('.cm-note.on').count(), 1, 'the comment is highlighted');
+  // the bell keeps it
+  await t.page.locator('#notif-btn').click();
+  assert.equal(await t.page.locator('#notif-panel .notif').count(), 1);
+  await v.close(); await t.page.close();
+});

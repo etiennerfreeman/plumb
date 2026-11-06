@@ -2,7 +2,7 @@
 -- It creates two tables that nobody can read or write directly, and a handful of functions that are the only
 -- way in. A share link carries the project's public (anon) key, which can only:
 --   • read one share by its id (ids are 22 random characters, so they can't be guessed or listed)
---   • read and add comments on that share
+--   • read and add comments on that share, and chat on it
 -- Publishing a new version, resolving or deleting comments, and stopping a share need the edit key that only
 -- your copy of Plumb has (stored as a hash here).
 
@@ -28,11 +28,21 @@ create table if not exists public.plumb_comments (
   created_at timestamptz not null default now()
 );
 create index if not exists plumb_comments_share on public.plumb_comments(share_id, created_at);
+create table if not exists public.plumb_chat (
+  id uuid primary key default gen_random_uuid(),
+  share_id text not null references public.plumb_shares(id) on delete cascade,
+  author text not null default '' check (length(author) <= 80),
+  body text not null check (length(body) between 1 and 2000),
+  owner boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists plumb_chat_share on public.plumb_chat(share_id, created_at);
 
 -- no direct access: only the functions below (they run with the owner's rights)
 alter table public.plumb_shares enable row level security;
 alter table public.plumb_comments enable row level security;
-revoke all on public.plumb_shares, public.plumb_comments from anon, authenticated;
+alter table public.plumb_chat enable row level security;
+revoke all on public.plumb_shares, public.plumb_comments, public.plumb_chat from anon, authenticated;
 
 create or replace function public.plumb_key_ok(p_id text, p_key text) returns boolean
 language sql stable security definer set search_path = public, extensions as $$
@@ -99,7 +109,24 @@ begin
   delete from plumb_comments where id = p_comment and share_id = p_id;
 end $$;
 
+-- chat: anyone with the link can read and write; a message counts as the designer's only with the edit key
+create or replace function public.plumb_chat(p_id text) returns setof public.plumb_chat
+language sql stable security definer set search_path = public as $$
+  select * from (select * from plumb_chat where share_id = p_id order by created_at desc limit 300) c order by created_at;
+$$;
+
+create or replace function public.plumb_add_chat(p_id text, p_author text, p_body text, p_key text default null) returns public.plumb_chat
+language plpgsql security definer set search_path = public, extensions as $$
+declare c plumb_chat;
+begin
+  if not exists (select 1 from plumb_shares where id = p_id) then raise exception 'share not found'; end if;
+  if (select count(*) from plumb_chat where share_id = p_id) >= 5000 then raise exception 'too many chat messages on this share'; end if;
+  insert into plumb_chat (share_id, author, body, owner) values (p_id, left(coalesce(p_author, ''), 80), p_body, p_key is not null and plumb_key_ok(p_id, p_key)) returning * into c;
+  return c;
+end $$;
+
 revoke all on function public.plumb_key_ok(text, text) from public, anon, authenticated;
 grant execute on function public.plumb_publish(text, text, text, text), public.plumb_get_share(text), public.plumb_share_version(text),
   public.plumb_unshare(text, text), public.plumb_comments(text), public.plumb_add_comment(text, text, text, jsonb, jsonb),
-  public.plumb_resolve_comment(text, text, uuid, boolean), public.plumb_delete_comment(text, text, uuid) to anon, authenticated;
+  public.plumb_resolve_comment(text, text, uuid, boolean), public.plumb_delete_comment(text, text, uuid),
+  public.plumb_chat(text), public.plumb_add_chat(text, text, text, text) to anon, authenticated;

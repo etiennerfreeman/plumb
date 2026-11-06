@@ -24,7 +24,14 @@ do $$ declare c uuid; begin select id into c from plumb_comments('abcdefghijklmn
   begin perform plumb_resolve_comment('abcdefghijklmnopqrstuv', 'wrong_key_wrong_key_wrong_key', c, true); raise exception 'resolve with wrong key'; exception when others then if sqlerrm not like '%wrong edit key%' then raise; end if; end;
   perform plumb_resolve_comment('abcdefghijklmnopqrstuv', 'k_0123456789abcdefghijklmn', c, true); end $$;
 select 'resolved=' || resolved from plumb_comments('abcdefghijklmnopqrstuv');
+-- chat: anyone can post; only the edit key marks a message as the designer's
+select 'chat1=' || owner from plumb_add_chat('abcdefghijklmnopqrstuv', 'Ann', 'Hello');
+select 'chat2=' || owner from plumb_add_chat('abcdefghijklmnopqrstuv', 'Me', 'Hi Ann', 'k_0123456789abcdefghijklmn');
+select 'chat3=' || owner from plumb_add_chat('abcdefghijklmnopqrstuv', 'Faker', 'I am the designer', 'wrong_key_wrong_key_wrong_key');
+select 'chats=' || string_agg(body, '|' order by created_at) from plumb_chat('abcdefghijklmnopqrstuv');
+do $$ begin perform * from plumb_chat; raise exception 'direct chat read allowed'; exception when insufficient_privilege then null; end $$;
 -- stopping the share removes it and its comments
 select 'unshare=' || coalesce(plumb_unshare('abcdefghijklmnopqrstuv', 'k_0123456789abcdefghijklmn')::text, 'ok');
 select 'after=' || count(*) from plumb_get_share('abcdefghijklmnopqrstuv');
 select 'after_comments=' || count(*) from plumb_comments('abcdefghijklmnopqrstuv');
+select 'after_chat=' || count(*) from plumb_chat('abcdefghijklmnopqrstuv');

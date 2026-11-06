@@ -98,6 +98,7 @@ export class View {
     this.guidesG = new THREE.Group(); this.scene.add(this.guidesG);
     this.dimsG = new THREE.Group(); this.scene.add(this.dimsG);
     this.commentsG = new THREE.Group(); this.scene.add(this.commentsG); this.comments = [];
+    this.peersG = new THREE.Group(); this.scene.add(this.peersG); this.peers = [];
     this.edgesG = new THREE.Group(); this.scene.add(this.edgesG);
     this.overlay = new THREE.Group(); this.scene.add(this.overlay);
     this.trackG = new THREE.Group(); this.scene.add(this.trackG);
@@ -165,6 +166,7 @@ export class View {
   render() {
     if (this.offscreen) { this.dirty = false; return; }
     this.dirty = false;
+    if (this.peersG.children.length) this.scalePeers();
     this.updateNearFar();
     this.syncOrtho();
     if (this.dynDirty) { this.dynDirty = false; this.updateDynamic(); }
@@ -307,7 +309,7 @@ export class View {
     this.ground.visible = this.opts.ground && st.bg === 'sky' && !bgo;
     this.shadowCatcher.visible = this.shadows && !this.ground.visible;
     this.axesG.visible = this.opts.axes && !this.offscreen;
-    this.guidesG.visible = this.dimsG.visible = this.commentsG.visible = this.overlay.visible = this.selG.visible = this.trackG.visible = !this.offscreen;
+    this.guidesG.visible = this.dimsG.visible = this.commentsG.visible = this.peersG.visible = this.overlay.visible = this.selG.visible = this.trackG.visible = !this.offscreen;
     this.sun.castShadow = this.shadows;
     this.renderer.shadowMap.needsUpdate = true;
     for (const m of this.matCache.values()) m.dispose();
@@ -792,6 +794,43 @@ export class View {
       const g = new THREE.BufferGeometry().setFromPoints(segs);
       const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#e0702a', depthTest: false, transparent: true, opacity: 0.95 })); l.renderOrder = 10; this.commentsG.add(l);
     }
+  }
+
+  // the other people in a shared model: a small camera where each one is looking from, with their name
+  setPeers(list) { this.peers = (list || []).filter((p) => p.cam && p.cam.pos && p.cam.q); this.updatePeers(); this.invalidate(true); }
+  updatePeers() {
+    for (const o of [...this.peersG.children]) { o.traverse((x) => { x.geometry?.dispose(); x.material?.dispose?.(); if (x.element) x.element.remove(); }); this.peersG.remove(o); }
+    if (!this.peers.length) return;
+    const s = 1; /* unit size, scaled each frame to keep a steady size on screen (scalePeers) */ const w = s * 0.8, h = s * 0.55, d = s * 1.5;
+    const c = [[-w, -h, -d], [w, -h, -d], [w, h, -d], [-w, h, -d]];
+    const pts = []; const seg = (a, b) => pts.push(new V3(...a), new V3(...b));
+    for (let i = 0; i < 4; i++) { seg([0, 0, 0], c[i]); seg(c[i], c[(i + 1) % 4]); }
+    seg([-w * 0.4, h * 1.12, -d], [0, h * 1.6, -d]); seg([0, h * 1.6, -d], [w * 0.4, h * 1.12, -d]); seg([w * 0.4, h * 1.12, -d], [-w * 0.4, h * 1.12, -d]); // which way is up
+    const frustum = new THREE.BufferGeometry().setFromPoints(pts);
+    for (const p of this.peers) {
+      const g = new THREE.Group(); g.position.fromArray(p.cam.pos); g.quaternion.fromArray(p.cam.q); g.userData.peerCam = true;
+      const col = new THREE.Color(p.color || '#1d63ff');
+      const lines = new THREE.LineSegments(frustum.clone(), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.95 })); g.add(lines);
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, h * 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })); glass.position.z = -d; g.add(glass);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(s * 0.9, s * 0.62, s * 0.7), new THREE.MeshBasicMaterial({ color: col })); body.position.z = s * 0.35; g.add(body);
+      const el = document.createElement('div'); el.className = 'peer-cam'; el.style.setProperty('--c', p.color || '#1d63ff'); el.textContent = p.name || 'Guest';
+      const lab = new CSS2DObject(el); lab.position.set(0, s * 0.9, s * 0.35); g.add(lab);
+      this.peersG.add(g);
+      if (p.cam.target) { // a faint line to what they're looking at
+        const t = new V3().fromArray(p.cam.target); const sight = new THREE.BufferGeometry().setFromPoints([g.position.clone(), t]);
+        this.peersG.add(new THREE.Line(sight, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.3, depthTest: false })));
+      }
+    }
+    frustum.dispose();
+  }
+  scalePeers() {
+    const cam = this.camera; const k = this.isOrtho ? this.orthoHalf * 0.045 : null;
+    for (const g of this.peersG.children) if (g.userData.peerCam) g.scale.setScalar(k ?? Math.max(1e-3, g.position.distanceTo(cam.position) * Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2)) * 0.06));
+  }
+  // look at a spot from the current direction, close enough to see a sphere of radius r
+  flyTo(center, r) {
+    const dist = r / Math.sin(THREE.MathUtils.degToRad(this.persp.fov / 2));
+    this.animateTo(center.clone().addScaledVector(this.viewDir(), -dist), center.clone(), null, r);
   }
 
   updateDims() {

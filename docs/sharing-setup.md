@@ -27,6 +27,12 @@ The viewer is one file, `dist/viewer/index.html`. Host it anywhere that serves w
 
 Supabase holds the data; it is not meant for hosting web pages.
 
+### Updating from an earlier setup
+
+If you ran the setup script before chat was added, run `docs/supabase-setup.sql` again in the SQL editor (it's safe
+to run more than once; nothing already shared is lost). Until then, chat still works between people who are on the
+link at the same time, but messages aren't kept.
+
 ## 3. In Plumb
 
 Click **Share**, then **Sharing setup…**. Paste the Project URL, the public key and the viewer address, then click **Save**.
@@ -43,6 +49,13 @@ From then on, **Share → Create link** shares the current model.
   (the Comment tool, N). Nothing they do changes your model; hiding and measuring only affect their own screen.
 - **Comments:** each comment is a numbered note with a leader pointing at the spot the reviewer clicked. They appear
   live in your model and in the Comments panel, where you can resolve or delete them.
+- **Who's looking:** while anyone has your link open, an orange glow runs around the edge of your screen, their
+  initials appear at the top, and a small camera floats in your model where each person is looking from. Click
+  someone's initials to see the model from their camera. Reviewers see your camera too.
+- **Chat:** the Chat button at the bottom opens a conversation with everyone on the link. Messages are kept, so
+  people who open the link later see them.
+- **Notifications:** a new comment pops up at the top right (and in the bell). Click it, then **Show in model** to
+  bring your camera to the comment. If Plumb isn't in front, you also get a system notification.
 - **Stop sharing:** ends the link for everyone and deletes its comments.
 - **Edit keys:** each share has an edit key, kept on this computer only. Another computer (or a copy of the project
   file) can't update or stop that share.

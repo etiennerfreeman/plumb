@@ -1,6 +1,7 @@
 // Share button (owner) and the read-and-comment viewer a share link opens.
 import { units } from './units.js';
 import { shareConfig, saveShareConfig, shareReady, backendFor, createShare, editKeyFor, shareLink, sharePayload } from './share.js';
+import { Room, Notices, flyToComment, lsGet, lsSet, OWNER_NAME_KEY, VIEWER_NAME_KEY } from './room.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -16,31 +17,40 @@ export class Sharing {
     app.changed = (...a) => { changed(...a); if (!app.viewer) this.changedSoon(); };
     const save = ui.save.bind(ui);
     ui.save = async (...a) => { const r = await save(...a); if (!app.viewer) this.publishAll('save'); return r; };
+    this.notices = new Notices(ui, { system: true });
     this.watch();
   }
   get shares() { return (this.app.model.settings.shares = this.app.model.settings.shares || {}); }
   current() { const s = this.app.model.settings.shares?.[this.app.model.activeModel]; return s && editKeyFor(s.id) ? s : null; }
-  backend() { return backendFor(shareConfig()); }
+  backend() { const c = shareConfig(); const k = JSON.stringify(c); if (k !== this._bk) { this._bk = k; this._b = backendFor(c); } return this._b; }
   openCount() { return this.comments.filter((c) => !c.resolved).length; }
 
   // follow the current model's share: its comments, shown in the model and listed in the panel
   watch() {
     const s = this.current(); const id = s?.id || null;
-    if (id === this.watching) return; this.unsub?.(); this.unsub = null; this.watching = id; this.comments = []; this.render();
+    if (id === this.watching) return; this.room?.stop(); this.room = null; this.watching = id; this.comments = []; this.known = null; this.render();
     if (!id) return;
     const b = this.backend(); if (!b) return;
-    this.unsub = b.subscribe(id, (ev) => { if (ev === 'comment' || ev === 'poll') this.loadComments(); });
+    // who's looking, where from, and the chat; comments arrive as events on the same channel
+    this.room = new Room({ app: this.app, ui: this.ui, backend: b, id, role: 'owner', name: () => lsGet(OWNER_NAME_KEY), editKey: () => editKeyFor(id), onEvent: (ev) => { if (ev === 'comment' || ev === 'poll') this.loadComments(); } });
     this.loadComments();
   }
   async loadComments() {
     const s = this.current(); if (!s) return;
     try { this.comments = await this.backend().comments(s.id); } catch (e) { /* offline: keep what we have */ }
+    if (this.known) for (const c of this.comments) if (!this.known.has(c.id)) this.noticeFor(c);
+    this.known = new Set(this.comments.map((c) => c.id));
     this.render();
   }
   render() {
     this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (c) => this.focusComment(c) });
     const n = this.openCount(); const badge = $('share-badge'); if (badge) { badge.textContent = n; badge.hidden = !n; }
     renderCommentsPanel(this, false);
+  }
+  // a new comment: a notification that can take the camera to it
+  noticeFor(c) {
+    const n = this.comments.indexOf(c) + 1;
+    this.notices.push({ title: `${c.author || 'Someone'} commented (#${n})`, body: c.body, action: { label: 'Show in model', run: () => { this.showComments = true; flyToComment(this.app, this.ui, c); this.focusComment(c); } } });
   }
   focusComment(c) { this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (x) => this.focusComment(x), active: c.id }); }
 
@@ -73,9 +83,12 @@ export class Sharing {
   refreshDialog() {
     const d = this.dlg; if (!d || !d.m.isConnected) { this.dlg = null; return; }
     const s = this.current(); const body = d.m.querySelector('#sh-body');
+    const nameHook = () => { const i = body.querySelector('#sh-name'); if (!i) return; i.addEventListener('keydown', (e) => e.stopPropagation()); i.onchange = () => { lsSet(OWNER_NAME_KEY, i.value.trim()); this.room?.announce(); }; };
+    queueMicrotask(nameHook);
     if (!s) {
       body.innerHTML = `<p class="empty">Anyone with the link can look around this model, measure it and leave comments on it. They can’t change it. Sheets, drawings, prices and your other models aren’t shared.</p>
         <label class="check"><input type="checkbox" id="sh-live" checked> Live: show my changes as I make them (otherwise the link shows the last saved version)</label>
+        <div class="kv"><span class="k">Your name</span><input type="text" id="sh-name" placeholder="Shown to people you share with" value="${esc(lsGet(OWNER_NAME_KEY))}"></div>
         <div class="row" style="justify-content:flex-end"><button class="btn" data-setup>Sharing setup…</button><button class="btn" data-x>Cancel</button><button class="btn primary" data-create>Create link</button></div>`;
       body.querySelector('[data-x]').onclick = d.close; body.querySelector('[data-setup]').onclick = () => { d.close(); this.setup(); };
       body.querySelector('[data-create]').onclick = async (e) => {
@@ -96,6 +109,8 @@ export class Sharing {
       <label class="check"><input type="checkbox" id="sh-live" ${s.live ? 'checked' : ''}> Live: show my changes as I make them</label>
       <p class="empty" id="sh-status">${esc(this.status || (s.version ? `Shared version ${s.version}${s.published ? ' · ' + when(s.published) : ''}` : ''))}${s.live ? '' : ' Saving (⌘S) updates the link.'}</p>
       <label class="check"><input type="checkbox" id="sh-show" ${this.showComments ? 'checked' : ''}> Show comments in the model (${this.openCount()} open)</label>
+      <div class="kv"><span class="k">Your name</span><input type="text" id="sh-name" placeholder="Shown to people you share with" value="${esc(lsGet(OWNER_NAME_KEY))}"></div>
+      <p class="empty">${this.room?.watchers().length ? `Looking now: ${this.room.watchers().map((p) => esc(p.name || 'Guest')).join(', ')}` : 'Nobody is looking right now.'}</p>
       <div class="row" style="justify-content:space-between"><button class="btn" data-stop>Stop sharing</button><span><button class="btn" data-now>Update link now</button> <button class="btn" data-x>Done</button></span></div>`;
     const q = (sel) => body.querySelector(sel);
     q('[data-x]').onclick = d.close; q('[data-copy]').onclick = () => this.copy();
@@ -153,16 +168,21 @@ function renderCommentsPanel(ctl, viewer) {
 export async function bootViewer(app, ui, params) {
   document.body.classList.add('viewer'); app.viewer = true;
   const b = backendFor({ url: params.url, key: params.key });
-  const v = { app, ui, comments: [], version: 0, focusComment: (c) => { app.view.setComments(v.comments, { active: c.id, onClick: (x) => v.focusComment(x) }); }, current: () => null };
+  const v = { app, ui, comments: [], version: 0, mine: new Set(), known: null, focusComment: (c) => { app.view.setComments(v.comments, { active: c.id, onClick: (x) => v.focusComment(x) }); }, current: () => null };
+  v.notices = new Notices(ui);
   window.plumbViewer = v;
   const msg = (t) => { $('doc-name').textContent = t; };
   if (!b) { msg('This share link is incomplete'); return v; }
   // the toolbar keeps looking around, measuring and commenting
   ui.buildTools(VIEWER_TOOLS); app.setTool('orbit');
-  const loadComments = async () => { try { v.comments = await b.comments(params.id); } catch (e) { /* keep */ } app.view.setComments(v.comments, { onClick: (c) => v.focusComment(c) }); renderCommentsPanel(v, true); };
+  const loadComments = async () => {
+    try { v.comments = await b.comments(params.id); } catch (e) { /* keep */ }
+    if (v.known) v.comments.forEach((c, i) => { if (!v.known.has(c.id) && !v.mine.has(c.id)) v.notices.push({ title: `${c.author || 'Someone'} commented (#${i + 1})`, body: c.body, action: { label: 'Show in model', run: () => { flyToComment(app, ui, c); v.focusComment(c); } } }); });
+    v.known = new Set(v.comments.map((c) => c.id));
+    app.view.setComments(v.comments, { onClick: (c) => v.focusComment(c) }); renderCommentsPanel(v, true); };
   const load = async (first) => {
     let s; try { s = await b.get(params.id); } catch (e) { if (first) msg('Couldn’t reach the sharing server'); return; }
-    if (!s) { app.model.reset(); app.model.settings.name = 'This link is no longer shared'; app.reloadFromModel(); msg('This link is no longer shared'); v.version = -1; return; }
+    if (!s) { app.model.reset(); app.model.settings.name = 'This link is no longer shared'; app.reloadFromModel(); msg('This link is no longer shared'); v.version = -1; v.room?.stop(); return; }
     if (s.version === v.version) return;
     const pose = first ? null : app.view.getPose();
     const hidden = new Set(); if (!first) app.model.walk((i) => { if (i.hidden && !v.pubHidden?.has(i.id)) hidden.add(i.id); });
@@ -176,10 +196,10 @@ export async function bootViewer(app, ui, params) {
     v.version = s.version; $('viewer-ver').textContent = `Updated ${when(s.updated_at)}`;
   };
   await load(true); await loadComments();
-  b.subscribe(params.id, async (ev) => { if (ev === 'update') load(false); if (ev === 'poll') { let ver = null; try { ver = await b.version(params.id); } catch (e) { /* offline */ } if (ver == null ? v.version > 0 : ver !== v.version) load(false); } if (ev === 'comment' || ev === 'poll') loadComments(); });
+  if (v.version !== -1) v.room = new Room({ app, ui, backend: b, id: params.id, role: 'viewer', name: () => lsGet(VIEWER_NAME_KEY), onEvent: async (ev) => { if (ev === 'update') load(false); if (ev === 'poll') { let ver = null; try { ver = await b.version(params.id); } catch (e) { /* offline */ } if (ver == null ? v.version > 0 : ver !== v.version) load(false); } if (ev === 'comment' || ev === 'poll') loadComments(); } });
   // the Comment tool hands over the two points; ask for the note
   app.onComment = ({ anchor, label }) => {
-    const name = localStorage.getItem('plumb-viewer-name') || '';
+    const name = lsGet(VIEWER_NAME_KEY);
     ui.modal(`<h2>Add a comment</h2><textarea id="cm-body" rows="4" style="width:100%;box-sizing:border-box" placeholder="What should change here?"></textarea>
       <div class="kv"><span class="k">Your name</span><input type="text" id="cm-name" value="${esc(name)}" placeholder="So the designer knows who wrote it"></div>
       <div class="row" style="justify-content:flex-end"><button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Post comment</button></div>`, (m, close) => {
@@ -187,8 +207,8 @@ export async function bootViewer(app, ui, params) {
       m.querySelector('[data-x]').onclick = close; setTimeout(() => m.querySelector('#cm-body').focus(), 30);
       m.querySelector('[data-ok]').onclick = async () => {
         const body = m.querySelector('#cm-body').value.trim(); const author = m.querySelector('#cm-name').value.trim(); if (!body) return;
-        try { localStorage.setItem('plumb-viewer-name', author); } catch (e) { /* fine */ }
-        try { await b.addComment(params.id, { author, body, anchor, label }); b.notify(params.id, 'comment'); close(); loadComments(); ui.toast('Comment posted', 2000); } catch (e) { ui.toast(`Couldn’t post: ${e.message}`, 5000); }
+        lsSet(VIEWER_NAME_KEY, author); v.room?.announce();
+        try { const r = await b.addComment(params.id, { author, body, anchor, label }); const cid = (Array.isArray(r) ? r[0] : r)?.id; if (cid) v.mine.add(cid); (v.room?.send || ((e) => b.notify(params.id, e)))('comment', {}); close(); loadComments(); ui.toast('Comment posted', 2000); } catch (e) { ui.toast(`Couldn’t post: ${e.message}`, 5000); }
       };
     });
   };
