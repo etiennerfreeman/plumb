@@ -788,6 +788,7 @@ export class View {
       const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
       el.innerHTML = `<b>${i + 1}</b><span>${esc(c.body)}</span>${c.author ? `<i>${esc(c.author)}</i>` : ''}`;
       if (o.onClick) el.addEventListener('click', (ev) => { ev.stopPropagation(); o.onClick(c, ev); });
+      if (o.onContext) el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); o.onContext(c, ev); });
       const lab = new CSS2DObject(el); lab.position.copy(b); this.commentsG.add(lab);
     });
     if (segs.length) {
@@ -839,8 +840,9 @@ export class View {
     const st = STYLES[this.style];
     const dims = [...this.app.model.dims];
     if (this.app.tempDim) dims.push(this.app.tempDim);
+    this.dimMids = [];
     for (const d of dims) {
-      const g = dimGeometry(d, this);
+      const g = dimGeometry(d, this); if (d !== this.app.tempDim) this.dimMids.push({ d, mid: g.mid.clone() });
       segs.push(...g.segs);
       const el = document.createElement('div'); el.className = 'dim-label' + (st.sketchy ? ' hand' : '');
       el.textContent = formatLength(d.a.distanceTo(d.b));

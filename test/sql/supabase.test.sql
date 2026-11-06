@@ -24,6 +24,14 @@ do $$ declare c uuid; begin select id into c from plumb_comments('abcdefghijklmn
   begin perform plumb_resolve_comment('abcdefghijklmnopqrstuv', 'wrong_key_wrong_key_wrong_key', c, true); raise exception 'resolve with wrong key'; exception when others then if sqlerrm not like '%wrong edit key%' then raise; end if; end;
   perform plumb_resolve_comment('abcdefghijklmnopqrstuv', 'k_0123456789abcdefghijklmn', c, true); end $$;
 select 'resolved=' || resolved from plumb_comments('abcdefghijklmnopqrstuv');
+-- a reviewer deletes their own comment with their token; nobody else's
+select 'own=' || body from plumb_add_comment('abcdefghijklmnopqrstuv', 'Bo', 'Mine to delete', '[0,0,0]', '[1,1,1]', 'tok_bo_0123456789abcdef');
+do $$ declare c uuid; begin select id into c from plumb_comments('abcdefghijklmnopqrstuv') where body = 'Mine to delete';
+  begin perform plumb_delete_own_comment('abcdefghijklmnopqrstuv', c, 'tok_someone_else_0123456'); raise exception 'deleted someone else''s comment'; exception when others then if sqlerrm not like '%only delete your own%' then raise; end if; end;
+  perform plumb_delete_own_comment('abcdefghijklmnopqrstuv', c, 'tok_bo_0123456789abcdef'); end $$;
+do $$ declare c uuid; begin select id into c from plumb_comments('abcdefghijklmnopqrstuv') where body = 'Raise this rail';
+  begin perform plumb_delete_own_comment('abcdefghijklmnopqrstuv', c, 'tok_bo_0123456789abcdef'); raise exception 'deleted a comment without a token'; exception when others then if sqlerrm not like '%only delete your own%' then raise; end if; end; end $$;
+select 'own_left=' || count(*) from plumb_comments('abcdefghijklmnopqrstuv');
 -- chat: anyone can post; only the edit key marks a message as the designer's
 select 'chat1=' || owner from plumb_add_chat('abcdefghijklmnopqrstuv', 'Ann', 'Hello');
 select 'chat2=' || owner from plumb_add_chat('abcdefghijklmnopqrstuv', 'Me', 'Hi Ann', 'k_0123456789abcdefghijklmn');

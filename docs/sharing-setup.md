@@ -29,7 +29,7 @@ Supabase holds the data; it is not meant for hosting web pages.
 
 ### Updating from an earlier setup
 
-If you ran the setup script before chat was added, run `docs/supabase-setup.sql` again in the SQL editor (it's safe
+If you ran the setup script before chat and comment deleting were added, run `docs/supabase-setup.sql` again in the SQL editor (it's safe
 to run more than once; nothing already shared is lost). Until then, chat still works between people who are on the
 link at the same time, but messages aren't kept.
 
@@ -47,6 +47,9 @@ From then on, **Share → Create link** shares the current model.
 - **Reviewers can:** orbit, pan, zoom, use the standard views, change the display style, hide and show objects
   (right-click, or Hide / Show all at the top), measure with the Tape and Dimension tools, and comment
   (the Comment tool, N). Nothing they do changes your model; hiding and measuring only affect their own screen.
+- **Deleting:** reviewers can delete their own comments (Delete in the Comments panel, or right-click the note)
+  and their own measurements (right-click a dimension's number, or "Delete all my measurements"). Your
+  dimensions and other people's comments stay. You can still resolve or delete any comment.
 - **Comments:** each comment is a numbered note with a leader pointing at the spot the reviewer clicked. They appear
   live in your model and in the Comments panel, where you can resolve or delete them.
 - **Who's looking:** while anyone has your link open, an orange glow runs around the edge of your screen, their

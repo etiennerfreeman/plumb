@@ -65,7 +65,18 @@ export class SupabaseShares {
   async publish(id, editKey, title, data) { return +(await this.rpc('plumb_publish', { p_id: id, p_key: editKey, p_title: title, p_data: data })); }
   async unshare(id, editKey) { await this.rpc('plumb_unshare', { p_id: id, p_key: editKey }); }
   async comments(id) { return (await this.rpc('plumb_comments', { p_id: id })) || []; }
-  async addComment(id, c) { return this.rpc('plumb_add_comment', { p_id: id, p_author: c.author, p_body: c.body, p_anchor: c.anchor, p_label: c.label }); }
+  async addComment(id, c) {
+    const args = { p_id: id, p_author: c.author, p_body: c.body, p_anchor: c.anchor, p_label: c.label };
+    try { return await this.rpc('plumb_add_comment', { ...args, p_token: c.token || null }); } catch (e) {
+      if (/could not find the function|p_token/i.test(e.message)) return this.rpc('plumb_add_comment', args); // database set up before own-comment deleting
+      throw e;
+    }
+  }
+  async deleteOwnComment(id, cid, token) {
+    try { await this.rpc('plumb_delete_own_comment', { p_id: id, p_comment: cid, p_token: token }); } catch (e) {
+      throw new Error(/could not find the function/i.test(e.message) ? 'The sharing database needs the latest update before comments can be deleted.' : e.message);
+    }
+  }
   async resolve(id, editKey, cid, resolved) { await this.rpc('plumb_resolve_comment', { p_id: id, p_key: editKey, p_comment: cid, p_resolved: resolved }); }
   async deleteComment(id, editKey, cid) { await this.rpc('plumb_delete_comment', { p_id: id, p_key: editKey, p_comment: cid }); }
   async chat(id) { return (await this.rpc('plumb_chat', { p_id: id })) || []; }
@@ -119,9 +130,14 @@ export class MemoryShares {
   }
   async unshare(id, editKey) { const s = await this.get(id); if (s && s.key === editKey) { this._set('share:' + id, null); this._set('comments:' + id, []); this._set('chat:' + id, []); } }
   async comments(id) { return this._get('comments:' + id, []); }
-  async addComment(id, c) { if (!(await this.get(id))) throw new Error('share not found'); const list = this._get('comments:' + id, []); const n = { id: token(10), share_id: id, author: c.author, body: c.body, anchor: c.anchor, label: c.label, resolved: false, created_at: new Date().toISOString() }; list.push(n); this._set('comments:' + id, list); return n; }
+  async addComment(id, c) { if (!(await this.get(id))) throw new Error('share not found'); const list = this._get('comments:' + id, []); const n = { id: token(10), share_id: id, author: c.author, body: c.body, anchor: c.anchor, label: c.label, resolved: false, created_at: new Date().toISOString(), author_hash: c.token ? await tokenHash(c.token) : null }; list.push(n); this._set('comments:' + id, list); return n; }
   async resolve(id, editKey, cid, resolved) { const s = await this.get(id); if (!s || s.key !== editKey) throw new Error('wrong edit key'); const list = this._get('comments:' + id, []); for (const c of list) if (c.id === cid) c.resolved = resolved; this._set('comments:' + id, list); }
   async deleteComment(id, editKey, cid) { const s = await this.get(id); if (!s || s.key !== editKey) throw new Error('wrong edit key'); this._set('comments:' + id, this._get('comments:' + id, []).filter((c) => c.id !== cid)); }
+  async deleteOwnComment(id, cid, tok) {
+    const h = tok && tok.length >= 16 ? await tokenHash(tok) : null; const list = this._get('comments:' + id, []);
+    if (!h || !list.some((c) => c.id === cid && c.author_hash === h)) throw new Error('you can only delete your own comments');
+    this._set('comments:' + id, list.filter((c) => c.id !== cid));
+  }
   async chat(id) { return this._get('chat:' + id, []); }
   async addChat(id, m, editKey = null) { const s = await this.get(id); if (!s) throw new Error('share not found'); const list = this._get('chat:' + id, []); const n = { id: token(10), share_id: id, author: m.author, body: m.body, owner: !!editKey && s.key === editKey, created_at: new Date().toISOString() }; list.push(n); this._set('chat:' + id, list); return n; }
   subscribe(id, on) {
@@ -135,6 +151,13 @@ export class MemoryShares {
 }
 
 export function backendFor(c) { if (!c?.url) return null; return c.url === 'memory' ? new MemoryShares() : new SupabaseShares(c); }
+
+// ---------- reviewer side ----------
+// a private token that proves which comments this browser wrote (only its hash is stored with a comment)
+export function viewerToken() {
+  let t = ls.get('plumb-viewer-token'); if (!t || t.length < 24) { t = token(32); ls.set('plumb-viewer-token', t); } return t;
+}
+export async function tokenHash(t) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join(''); }
 
 // ---------- owner side ----------
 export async function createShare(backend, title, data) {

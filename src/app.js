@@ -174,6 +174,20 @@ export class App {
     if (face) return toItem(face.node.path, { type: 'face', id: face.fid });
     return null;
   }
+  // the dimension whose text is under the cursor
+  pickDim(x, y) {
+    let best = null, bd = 28;
+    for (const { d, mid } of this.view.dimMids || []) { if (!this.model.dims.includes(d)) continue; const p = this.view.toScreen(mid); const k = Math.hypot(p.x - x, p.y - y); if (k < bd) { bd = k; best = d; } }
+    return best;
+  }
+  // in a shared model a reviewer can only remove the dimensions and guides they made, not the designer's
+  canRemoveAnno(kind, x) { return !this.viewer || !this.viewerPublished?.(kind, x); }
+  deleteDim(d) { if (!this.canRemoveAnno('dim', d)) return; this.begin('Delete Dimension'); this.model.dims = this.model.dims.filter((x) => x !== d); this.changed(null); }
+  deleteGuide(g) { if (!this.canRemoveAnno('guide', g)) return; this.begin('Delete Guide'); this.model.guides = this.model.guides.filter((x) => x !== g); this.changed(null); }
+  deleteMyMeasurements() {
+    this.begin('Delete My Measurements');
+    this.model.dims = this.model.dims.filter((d) => !this.canRemoveAnno('dim', d)); this.model.guides = this.model.guides.filter((g) => !this.canRemoveAnno('guide', g)); this.changed(null);
+  }
   pickGuide(x, y) {
     const ray = this.view.ray(x, y).ray;
     for (const g of this.model.guides) {
@@ -523,7 +537,7 @@ export class App {
     const el = this.view.renderer.domElement;
     const pos = (e) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, button: e.button }; };
     let navDrag = null, down = null;
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (this.tool.busy) return; const p = pos(e); const it = this.pickEntity(p.x, p.y); if (it && !this.isSelected(it)) { this.clearSel(false); this.selItem(it); this.selChanged(); } this.ui.contextMenu(e.clientX, e.clientY, it); });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (this.tool.busy) return; const p = pos(e); if (!this.dwEdit) { const dim = this.pickDim(p.x, p.y); const guide = dim ? null : this.pickGuide(p.x, p.y); if (dim || guide) { this.ui.annoMenu(e.clientX, e.clientY, dim, guide); return; } } const it = this.pickEntity(p.x, p.y); if (it && !this.isSelected(it)) { this.clearSel(false); this.selItem(it); this.selChanged(); } this.ui.contextMenu(e.clientX, e.clientY, it, p); });
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId); this.ui.closeMenus();
       const p = pos(e);

@@ -186,6 +186,15 @@ export class UI {
     m.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
     m.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
   }
+  // right-click on a dimension's text or a guide
+  annoMenu(x, y, dim, guide) {
+    const app = this.app; const items = [];
+    if (dim) items.push(app.canRemoveAnno('dim', dim) ? { label: 'Delete dimension', key: '⌫', run: () => app.deleteDim(dim) } : { label: 'The designer’s dimension (can’t delete)', disabled: true, run: () => {} });
+    if (guide) items.push(app.canRemoveAnno('guide', guide) ? { label: 'Delete guide', run: () => app.deleteGuide(guide) } : { label: 'The designer’s guide (can’t delete)', disabled: true, run: () => {} });
+    if (app.viewer && this.myMeasureCount()) items.push('-', { label: 'Delete all my measurements', run: () => app.deleteMyMeasurements() });
+    this.menu(x, y, items);
+  }
+  myMeasureCount() { const app = this.app; return app.model.dims.filter((d) => app.canRemoveAnno('dim', d)).length + app.model.guides.filter((g) => app.canRemoveAnno('guide', g)).length; }
   contextMenu(x, y, it) {
     const app = this.app; const s = app.sel; const def = app.ctxDef();
     if (app.dwEdit) {
@@ -200,7 +209,7 @@ export class UI {
       return;
     }
     const hasInst = s.insts.size > 0; const n = app.selCount();
-    if (app.viewer) { const items = [{ label: 'Hide', disabled: !hasInst, run: () => app.hideSelection() }, { label: 'Show all', run: () => app.unhideAll() }, '-', { label: 'Comment here…', run: () => app.setTool('comment') }, { label: 'Zoom extents', run: () => app.view.zoomExtents() }]; this.menu(x, y, items); return; }
+    if (app.viewer) { const items = [{ label: 'Hide', disabled: !hasInst, run: () => app.hideSelection() }, { label: 'Show all', run: () => app.unhideAll() }, '-', { label: 'Comment here…', run: () => app.setTool('comment') }, { label: 'Zoom extents', run: () => app.view.zoomExtents() }]; if (this.myMeasureCount()) items.push('-', { label: 'Delete all my measurements', run: () => app.deleteMyMeasurements() }); this.menu(x, y, items); return; }
     const one = hasInst && s.insts.size === 1 ? def.insts.find((i) => s.insts.has(i.id)) : null;
     const items = [];
     const oneDef = one && app.model.def(one.def);

@@ -1,12 +1,15 @@
 // Share button (owner) and the read-and-comment viewer a share link opens.
 import { units } from './units.js';
-import { shareConfig, saveShareConfig, shareReady, backendFor, createShare, editKeyFor, shareLink, sharePayload } from './share.js';
+import { shareConfig, saveShareConfig, shareReady, backendFor, createShare, editKeyFor, shareLink, sharePayload, viewerToken, tokenHash } from './share.js';
 import { Room, Notices, flyToComment, lsGet, lsSet, OWNER_NAME_KEY, VIEWER_NAME_KEY } from './room.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = (t) => { if (!t) return ''; const d = new Date(t); return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
 const VIEWER_TOOLS = ['select', 'orbit', 'pan', 'zoom', 'tape', 'dimension', 'comment'];
+// recognising the designer's own dimensions and guides in a reviewer's copy (they survive undo, unlike flags)
+const num = (v) => v.toArray().map((n) => n.toFixed(4)).join(',');
+const annoSig = { dim: (d) => `${num(d.a)}|${num(d.b)}|${num(d.off)}`, guide: (g) => `${g.type}|${num(g.p)}|${g.d ? num(g.d) : ''}` };
 
 // ---------------- owner side ----------------
 export class Sharing {
@@ -43,7 +46,7 @@ export class Sharing {
     this.render();
   }
   render() {
-    this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (c) => this.focusComment(c) });
+    this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (c) => this.focusComment(c), onContext: (c, e) => this.noteMenu(c, e) });
     const n = this.openCount(); const badge = $('share-badge'); if (badge) { badge.textContent = n; badge.hidden = !n; }
     renderCommentsPanel(this, false);
   }
@@ -52,7 +55,10 @@ export class Sharing {
     const n = this.comments.indexOf(c) + 1;
     this.notices.push({ title: `${c.author || 'Someone'} commented (#${n})`, body: c.body, action: { label: 'Show in model', run: () => { this.showComments = true; flyToComment(this.app, this.ui, c); this.focusComment(c); } } });
   }
-  focusComment(c) { this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (x) => this.focusComment(x), active: c.id }); }
+  focusComment(c) { this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (x) => this.focusComment(x), onContext: (x, e) => this.noteMenu(x, e), active: c.id }); }
+  noteMenu(c, e) { this.ui.menu(e.clientX, e.clientY, [{ label: c.resolved ? 'Reopen comment' : 'Resolve comment', run: () => this.resolve(c) }, { label: 'Delete comment', run: () => this.remove(c) }]); }
+  async resolve(c) { const s = this.current(); const b = this.backend(); try { await b.resolve(s.id, editKeyFor(s.id), c.id, !c.resolved); this.room?.send('comment', {}); } catch (e) { this.ui.toast(e.message, 4000); } this.loadComments(); }
+  async remove(c) { const s = this.current(); const b = this.backend(); try { await b.deleteComment(s.id, editKeyFor(s.id), c.id); this.room?.send('comment', {}); } catch (e) { this.ui.toast(e.message, 4000); } this.loadComments(); }
 
   changedSoon() {
     this.watch();
@@ -155,21 +161,29 @@ function renderCommentsPanel(ctl, viewer) {
   $('comments-title').textContent = `Comments${list.filter((c) => !c.resolved).length ? ` (${list.filter((c) => !c.resolved).length})` : ''}`;
   if (!list.length) { el.innerHTML = `<div class="empty">${viewer ? 'No comments yet. Pick the Comment tool (N), click a part, then click where your note should go.' : 'No comments yet. Reviewers add them from the shared link.'}</div>`; return; }
   el.innerHTML = list.map((c, i) => `<div class="cm-row ${c.resolved ? 'done' : ''}" data-c="${esc(c.id)}"><b>${i + 1}</b><div><div>${esc(c.body)}</div><div class="empty">${esc(c.author || 'Anonymous')} · ${esc(when(c.created_at))}${c.resolved ? ' · resolved' : ''}</div>
-    ${viewer ? '' : `<div class="row"><button class="btn" data-res="${esc(c.id)}">${c.resolved ? 'Reopen' : 'Resolve'}</button><button class="btn" data-del="${esc(c.id)}">Delete</button></div>`}</div></div>`).join('');
+    ${viewer ? (ctl.isMine(c) ? `<div class="row"><button class="btn" data-mine="${esc(c.id)}" title="Delete your comment">Delete</button></div>` : '') : `<div class="row"><button class="btn" data-res="${esc(c.id)}">${c.resolved ? 'Reopen' : 'Resolve'}</button><button class="btn" data-del="${esc(c.id)}">Delete</button></div>`}</div></div>`).join('');
   el.querySelectorAll('.cm-row').forEach((r) => r.addEventListener('click', (e) => { if (e.target.closest('button')) return; const c = list.find((x) => x.id === r.dataset.c); if (c) ctl.focusComment(c); }));
+  const byId = (id) => list.find((y) => y.id === id);
   if (!viewer) {
-    const s = ctl.current(); const b = ctl.backend();
-    el.querySelectorAll('[data-res]').forEach((x) => x.onclick = async () => { const c = list.find((y) => y.id === x.dataset.res); try { await b.resolve(s.id, editKeyFor(s.id), c.id, !c.resolved); b.notify(s.id, 'comment'); } catch (e) { ctl.ui.toast(e.message, 4000); } ctl.loadComments(); });
-    el.querySelectorAll('[data-del]').forEach((x) => x.onclick = async () => { try { await b.deleteComment(s.id, editKeyFor(s.id), x.dataset.del); b.notify(s.id, 'comment'); } catch (e) { ctl.ui.toast(e.message, 4000); } ctl.loadComments(); });
-  }
+    el.querySelectorAll('[data-res]').forEach((x) => x.onclick = () => ctl.resolve(byId(x.dataset.res)));
+    el.querySelectorAll('[data-del]').forEach((x) => x.onclick = () => ctl.remove(byId(x.dataset.del)));
+  } else el.querySelectorAll('[data-mine]').forEach((x) => x.onclick = () => ctl.removeMine(byId(x.dataset.mine)));
 }
 
 // ---------------- viewer (a share link) ----------------
 export async function bootViewer(app, ui, params) {
   document.body.classList.add('viewer'); app.viewer = true;
   const b = backendFor({ url: params.url, key: params.key });
-  const v = { app, ui, comments: [], version: 0, mine: new Set(), known: null, focusComment: (c) => { app.view.setComments(v.comments, { active: c.id, onClick: (x) => v.focusComment(x) }); }, current: () => null };
+  const v = { app, ui, comments: [], version: 0, mine: new Set(), known: null, focusComment: (c) => { app.view.setComments(v.comments, { active: c.id, onClick: (x) => v.focusComment(x), onContext: (x, e) => v.noteMenu(x, e) }); }, current: () => null };
   v.notices = new Notices(ui);
+  const myToken = viewerToken(); try { v.myHash = await tokenHash(myToken); } catch (e) { v.myHash = null; }
+  v.isMine = (c) => v.mine.has(c.id) || (!!v.myHash && c.author_hash === v.myHash);
+  v.noteMenu = (c, e) => ui.menu(e.clientX, e.clientY, v.isMine(c) ? [{ label: 'Delete my comment', run: () => v.removeMine(c) }] : [{ label: 'Only its author can delete this comment', disabled: true, run: () => {} }]);
+  v.removeMine = (c) => ui.confirm('Delete your comment?', `“${c.body.length > 80 ? c.body.slice(0, 80) + '…' : c.body}” will be removed for everyone.`, 'Delete', async () => {
+    try { await b.deleteOwnComment(params.id, c.id, myToken); v.room?.send('comment', {}); ui.toast('Comment deleted', 2000); } catch (e) { ui.toast(`Couldn’t delete: ${e.message}`, 5000); }
+    loadComments();
+  });
+  app.viewerPublished = (kind, x) => !!v.pubSig?.[kind]?.has(annoSig[kind](x));
   window.plumbViewer = v;
   const msg = (t) => { $('doc-name').textContent = t; };
   if (!b) { msg('This share link is incomplete'); return v; }
@@ -177,17 +191,18 @@ export async function bootViewer(app, ui, params) {
   ui.buildTools(VIEWER_TOOLS); app.setTool('orbit');
   const loadComments = async () => {
     try { v.comments = await b.comments(params.id); } catch (e) { /* keep */ }
-    if (v.known) v.comments.forEach((c, i) => { if (!v.known.has(c.id) && !v.mine.has(c.id)) v.notices.push({ title: `${c.author || 'Someone'} commented (#${i + 1})`, body: c.body, action: { label: 'Show in model', run: () => { flyToComment(app, ui, c); v.focusComment(c); } } }); });
+    if (v.known) v.comments.forEach((c, i) => { if (!v.known.has(c.id) && !v.isMine(c)) v.notices.push({ title: `${c.author || 'Someone'} commented (#${i + 1})`, body: c.body, action: { label: 'Show in model', run: () => { flyToComment(app, ui, c); v.focusComment(c); } } }); });
     v.known = new Set(v.comments.map((c) => c.id));
-    app.view.setComments(v.comments, { onClick: (c) => v.focusComment(c) }); renderCommentsPanel(v, true); };
+    app.view.setComments(v.comments, { onClick: (c) => v.focusComment(c), onContext: (c, e) => v.noteMenu(c, e) }); renderCommentsPanel(v, true); };
   const load = async (first) => {
     let s; try { s = await b.get(params.id); } catch (e) { if (first) msg('Couldn’t reach the sharing server'); return; }
     if (!s) { app.model.reset(); app.model.settings.name = 'This link is no longer shared'; app.reloadFromModel(); msg('This link is no longer shared'); v.version = -1; v.room?.stop(); return; }
     if (s.version === v.version) return;
     const pose = first ? null : app.view.getPose();
     const hidden = new Set(); if (!first) app.model.walk((i) => { if (i.hidden && !v.pubHidden?.has(i.id)) hidden.add(i.id); });
-    const dims = first ? [] : app.model.dims.slice(); const guides = first ? [] : app.model.guides.slice();
+    const dims = first ? [] : app.model.dims.filter((d) => !app.viewerPublished('dim', d)); const guides = first ? [] : app.model.guides.filter((g) => !app.viewerPublished('guide', g));
     app.model.load(JSON.parse(s.data)); units.format = app.model.settings.units || units.format; units.precision = app.model.settings.precision || units.precision; v.pubHidden = new Set(); app.model.walk((i) => { if (i.hidden) v.pubHidden.add(i.id); });
+    v.pubSig = { dim: new Set(app.model.dims.map(annoSig.dim)), guide: new Set(app.model.guides.map(annoSig.guide)) };
     app.model.walk((i) => { if (hidden.has(i.id)) i.hidden = true; }); app.model.dims.push(...dims); app.model.guides.push(...guides);
     app.ctxPath = []; app.clearSel(false); app.reloadFromModel();
     if (pose) app.view.setPose(pose, false); else { app.view.setView('iso'); app.view.zoomExtents(); }
@@ -208,7 +223,7 @@ export async function bootViewer(app, ui, params) {
       m.querySelector('[data-ok]').onclick = async () => {
         const body = m.querySelector('#cm-body').value.trim(); const author = m.querySelector('#cm-name').value.trim(); if (!body) return;
         lsSet(VIEWER_NAME_KEY, author); v.room?.announce();
-        try { const r = await b.addComment(params.id, { author, body, anchor, label }); const cid = (Array.isArray(r) ? r[0] : r)?.id; if (cid) v.mine.add(cid); (v.room?.send || ((e) => b.notify(params.id, e)))('comment', {}); close(); loadComments(); ui.toast('Comment posted', 2000); } catch (e) { ui.toast(`Couldn’t post: ${e.message}`, 5000); }
+        try { const r = await b.addComment(params.id, { author, body, anchor, label, token: myToken }); const cid = (Array.isArray(r) ? r[0] : r)?.id; if (cid) v.mine.add(cid); (v.room?.send || ((e) => b.notify(params.id, e)))('comment', {}); close(); loadComments(); ui.toast('Comment posted', 2000); } catch (e) { ui.toast(`Couldn’t post: ${e.message}`, 5000); }
       };
     });
   };

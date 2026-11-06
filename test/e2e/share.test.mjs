@@ -151,3 +151,67 @@ test('a new comment notifies the designer, and the notification brings the camer
   assert.equal(await t.page.locator('#notif-panel .notif').count(), 1);
   await v.close(); await t.page.close();
 });
+
+test('reviewers can delete their own comments (even after reopening the link), not other people’s', async () => {
+  const t = await app.open(); const link = await ownerWithShare(t);
+  await t.page.locator('.modal [data-x]').click();
+  const { v } = await openViewer(t, link);
+  await v.evaluate(() => plumb.onComment({ anchor: [60, 40, 30], label: [90, 60, 50] }));
+  await v.locator('#cm-body').fill('Mine'); await v.locator('#cm-name').fill('Ann'); await v.locator('[data-ok]').click();
+  await v.waitForFunction(() => plumbViewer.comments.length === 1, null, { timeout: 10000 });
+  // a second reviewer (another browser) sees it but can't delete it
+  // (same browser storage, so it gets a different private token for this page, then the author's is put back)
+  const mine = await v.evaluate(() => localStorage.getItem('plumb-viewer-token'));
+  const o = await t.page.context().newPage(); await o.addInitScript(() => { if (!sessionStorage.getItem('tokset')) { sessionStorage.setItem('tokset', '1'); localStorage.setItem('plumb-viewer-token', 'someoneelse_someoneelse_someone1'); } });
+  await o.setViewportSize({ width: 1440, height: 900 });
+  await o.goto(link); await o.waitForFunction(() => window.plumbViewer && plumbViewer.version > 0, null, { timeout: 30000 });
+  await v.evaluate((k) => localStorage.setItem('plumb-viewer-token', k), mine);
+  await o.waitForFunction(() => plumbViewer.comments.length === 1, null, { timeout: 10000 });
+  assert.equal(await o.locator('#comments [data-mine]').count(), 0, 'no Delete on someone else’s comment');
+  await o.locator('.cm-note').click({ button: 'right' });
+  assert.equal(await o.locator('.menu button:not([disabled])').count(), 0, 'its menu offers nothing');
+  await o.keyboard.press('Escape');
+  // the author reopens the link: still theirs
+  const { v: again } = await openViewer(t, link); await v.close();
+  await again.waitForFunction(() => plumbViewer.comments.length === 1, null, { timeout: 10000 });
+  await again.locator('#comments [data-mine]').click(); await again.locator('.modal [data-ok]').last().click();
+  await again.waitForFunction(() => plumbViewer.comments.length === 0, null, { timeout: 10000 });
+  await t.page.waitForFunction(() => plumb.sharing.comments.length === 0, null, { timeout: 25000 });
+  await o.waitForFunction(() => plumbViewer.comments.length === 0, null, { timeout: 25000 });
+  await again.close(); await o.close(); await t.page.close();
+});
+
+test('reviewers delete their own dimensions by right-clicking them; the designer’s stay', async () => {
+  const t = await app.open(); const link = await ownerWithShare(t);
+  await t.page.locator('.modal [data-x]').click();
+  // the designer dimensions the front edge (live, so it reaches the link)
+  await t.page.evaluate(() => { const V = plumb.view.camera.position.constructor; plumb.begin('Dimension'); plumb.model.dims.push({ a: new V(0, 0, 0), b: new V(60, 0, 0), off: new V(0, -12, 0) }); plumb.changed(null); });
+  await t.page.waitForTimeout(3500);
+  const { v } = await openViewer(t, link);
+  assert.equal(await v.evaluate(() => plumb.model.dims.length), 1);
+  await v.evaluate(() => { const V = plumb.view.camera.position.constructor; plumb.begin('Dimension'); plumb.model.dims.push({ a: new V(60, 0, 0), b: new V(60, 40, 0), off: new V(12, 0, 0) }); plumb.changed(null); });
+  await v.waitForTimeout(400);
+  const at = (i) => v.evaluate((i) => { const w = plumb.view; const m = w.dimMids[i].mid; const s = w.toScreen(m); const r = w.renderer.domElement.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, i);
+  // the designer's: can't
+  let p = await at(0); await v.mouse.click(p.x, p.y, { button: 'right' });
+  assert.match(await v.locator('.menu').textContent(), /designer’s dimension/); assert.equal(await v.locator('.menu button:has-text("Delete dimension")').count(), 0);
+  await v.keyboard.press('Escape'); await v.evaluate(() => document.querySelectorAll('.menu').forEach((m) => m.remove()));
+  // a live update keeps the reviewer's own dimension without doubling the designer's
+  await t.page.bringToFront();
+  await t.page.evaluate(() => { const m = plumb.model.root.mesh; const top = [...m.f.entries()].find(([, f]) => m.faceNormal(f).z > 0.9)[0]; plumb.begin('pp'); m.pushPull(top, 10); plumb.changed(plumb.model.root); });
+  await v.waitForFunction(() => plumb.model.root.mesh.bbox().max.z > 39, null, { timeout: 30000 });
+  await v.bringToFront(); await v.waitForTimeout(300);
+  assert.equal(await v.evaluate(() => plumb.model.dims.length), 2);
+  // their own: right-click → Delete dimension
+  p = await at(1); await v.mouse.click(p.x, p.y, { button: 'right' });
+  await v.locator('.menu button:has-text("Delete dimension")').click();
+  assert.equal(await v.evaluate(() => plumb.model.dims.length), 1);
+  assert.equal(await v.evaluate(() => plumb.model.dims[0].b.x), 60, 'the designer’s is the one left');
+  // tape guides: "Delete all my measurements"
+  await v.evaluate(() => { const V = plumb.view.camera.position.constructor; plumb.begin('g'); plumb.model.guides.push({ type: 'point', p: new V(10, 10, 0) }); plumb.changed(null); });
+  await v.mouse.click(300, 200, { button: 'right' });
+  await v.locator('.menu button:has-text("Delete all my measurements")').click();
+  assert.equal(await v.evaluate(() => plumb.model.guides.length), 0);
+  assert.equal(await v.evaluate(() => plumb.model.dims.length), 1);
+  await v.close(); await t.page.close();
+});

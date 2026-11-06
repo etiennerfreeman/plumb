@@ -10,5 +10,5 @@ run "$B/pg_ctl -D $D/data -o '-p 55433 -k $D' -l $D/log -w start >/dev/null"
 trap 'run "$B/pg_ctl -D $D/data -m immediate stop >/dev/null"; rm -rf "$D"' EXIT
 P="psql -h $D -p 55433 -U postgres -v ON_ERROR_STOP=1 -q"
 $P -c "create role anon nologin; create role authenticated nologin; create schema extensions; create extension pgcrypto schema extensions;" >/dev/null
-$P -f "$(dirname "$0")/../../docs/supabase-setup.sql" >/dev/null 2>&1 || $P -f "$(dirname "$0")/../../docs/supabase-setup.sql"
+[ -n "$PLUMB_OLD_SQL" ] && $P -f "$PLUMB_OLD_SQL" >/dev/null; $P -f "$(dirname "$0")/../../docs/supabase-setup.sql" >/dev/null 2>&1 || $P -f "$(dirname "$0")/../../docs/supabase-setup.sql"
 $P -f "$(dirname "$0")/supabase.test.sql"

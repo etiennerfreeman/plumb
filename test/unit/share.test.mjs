@@ -12,7 +12,7 @@ const S = await import('../../src/share.js');
 test('Supabase setup script: only the functions get in, edit key guards writes', () => {
   const out = execFileSync('sh', [new URL('../sql/run.sh', import.meta.url).pathname], { encoding: 'utf8' });
   if (out.startsWith('SKIP')) return;
-  for (const line of ['publish1=1', 'publish2=2', 'get=Deck:{"a":2}:2', 'version=2', 'still={"a":2}', 'comment=Raise this rail', 'comments=1', 'resolved=true', 'chat1=false', 'chat2=true', 'chat3=false', 'chats=Hello|Hi Ann|I am the designer', 'after=0', 'after_comments=0', 'after_chat=0']) assert.ok(out.includes(line), `expected ${line} in\n${out}`);
+  for (const line of ['publish1=1', 'publish2=2', 'get=Deck:{"a":2}:2', 'version=2', 'still={"a":2}', 'comment=Raise this rail', 'comments=1', 'resolved=true', 'own=Mine to delete', 'own_left=1', 'chat1=false', 'chat2=true', 'chat3=false', 'chats=Hello|Hi Ann|I am the designer', 'after=0', 'after_comments=0', 'after_chat=0']) assert.ok(out.includes(line), `expected ${line} in\n${out}`);
 });
 
 test('links carry the share id, and the server address and public key when the viewer was not built with them', () => {

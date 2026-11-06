@@ -27,6 +27,8 @@ create table if not exists public.plumb_comments (
   resolved boolean not null default false,
   created_at timestamptz not null default now()
 );
+-- a hash of the reviewer's private token, so they (and only they) can delete their own comments
+alter table public.plumb_comments add column if not exists author_hash text;
 create index if not exists plumb_comments_share on public.plumb_comments(share_id, created_at);
 create table if not exists public.plumb_chat (
   id uuid primary key default gen_random_uuid(),
@@ -85,14 +87,25 @@ language sql stable security definer set search_path = public as $$
   select * from plumb_comments where share_id = p_id order by created_at;
 $$;
 
-create or replace function public.plumb_add_comment(p_id text, p_author text, p_body text, p_anchor jsonb, p_label jsonb) returns public.plumb_comments
-language plpgsql security definer set search_path = public as $$
+drop function if exists public.plumb_add_comment(text, text, text, jsonb, jsonb);
+create or replace function public.plumb_add_comment(p_id text, p_author text, p_body text, p_anchor jsonb, p_label jsonb, p_token text default null) returns public.plumb_comments
+language plpgsql security definer set search_path = public, extensions as $$
 declare c plumb_comments;
 begin
   if not exists (select 1 from plumb_shares where id = p_id) then raise exception 'share not found'; end if;
   if (select count(*) from plumb_comments where share_id = p_id) >= 2000 then raise exception 'too many comments on this share'; end if;
-  insert into plumb_comments (share_id, author, body, anchor, label) values (p_id, left(coalesce(p_author, ''), 80), p_body, p_anchor, p_label) returning * into c;
+  insert into plumb_comments (share_id, author, body, anchor, label, author_hash)
+    values (p_id, left(coalesce(p_author, ''), 80), p_body, p_anchor, p_label, case when length(p_token) >= 16 then encode(digest(p_token, 'sha256'), 'hex') end) returning * into c;
   return c;
+end $$;
+
+-- a reviewer deletes a comment they wrote (proved by their private token)
+create or replace function public.plumb_delete_own_comment(p_id text, p_comment uuid, p_token text) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if coalesce(length(p_token), 0) < 16 then raise exception 'you can only delete your own comments'; end if;
+  delete from plumb_comments where id = p_comment and share_id = p_id and author_hash = encode(digest(p_token, 'sha256'), 'hex');
+  if not found then raise exception 'you can only delete your own comments'; end if;
 end $$;
 
 create or replace function public.plumb_resolve_comment(p_id text, p_key text, p_comment uuid, p_resolved boolean) returns void
@@ -127,6 +140,6 @@ end $$;
 
 revoke all on function public.plumb_key_ok(text, text) from public, anon, authenticated;
 grant execute on function public.plumb_publish(text, text, text, text), public.plumb_get_share(text), public.plumb_share_version(text),
-  public.plumb_unshare(text, text), public.plumb_comments(text), public.plumb_add_comment(text, text, text, jsonb, jsonb),
+  public.plumb_unshare(text, text), public.plumb_comments(text), public.plumb_add_comment(text, text, text, jsonb, jsonb, text), public.plumb_delete_own_comment(text, uuid, text),
   public.plumb_resolve_comment(text, text, uuid, boolean), public.plumb_delete_comment(text, text, uuid),
   public.plumb_chat(text), public.plumb_add_chat(text, text, text, text) to anon, authenticated;
