@@ -92,12 +92,13 @@ export function infer(view, model, x, y, opts = {}) {
   // a circle's center on a face lies on that face, so it shows even when the cursor is a little off it
   const seen = new Map();
   const visible = (p, o) => {
-    const own = !!(inside && ins(o)); const s = view.toScreen(p); if (s.behind) return false;
-    const k = `${Math.round(s.x)},${Math.round(s.y)},${own}`;
-    let h = seen.get(k); if (h === undefined) { h = view.pickFace(s.x, s.y, own ? (n, f) => inside(n) && (!opts.faceFilter || opts.faceFilter(n, f)) : opts.faceFilter); seen.set(k, h); }
+    // inside a group everything outside it is drawn see-through, so only the group's own faces hide things
+    void o; const s = view.toScreen(p); if (s.behind) return false;
+    const k = `${Math.round(s.x)},${Math.round(s.y)}`;
+    let h = seen.get(k); if (h === undefined) { h = view.pickFace(s.x, s.y, inside ? (n, f) => inside(n) && (!opts.faceFilter || opts.faceFilter(n, f)) : opts.faceFilter); seen.set(k, h); }
     const hd = depthOf(h); return view.depth(p) <= hd + Math.max(0.05, Math.abs(hd) * 0.004);
   };
-  const OUT = 6; const pen = (o) => (inside && !ins(o) ? OUT : 0);
+  const OUT = 2; const pen = (o) => (inside && !ins(o) ? OUT : 0);
   const R = 11;
   const verts = opts.verts || view.worldVerts, edges = opts.edges || view.worldEdges;
   let pt = null, pd = R;
@@ -263,7 +264,7 @@ export function infer(view, model, x, y, opts = {}) {
   if (opts.osnap !== false) for (const e of edges) {
     if (e.soft || (opts.skip && opts.skip(e))) continue;
     const a = view.toScreen(e.A), b = view.toScreen(e.B); if (a.behind && b.behind) continue;
-    const d = segDist2D(x, y, a, b).d + (inside && !ins(e) ? 4 : 0);
+    const d = segDist2D(x, y, a, b).d + (inside && !ins(e) ? 1.5 : 0);
     if (d < ed) { const p = closestOnSegToRay(e.A, e.B, ray); if (visible(p, e)) { ed = d; eb = { p, type: 'edge', edge: e, ...INF.edge }; } }
   }
   if (eb) return { ...eb, hit };

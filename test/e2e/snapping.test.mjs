@@ -28,6 +28,12 @@ test('inside a group, its points snap even behind geometry outside the group', a
   assert.deepEqual(await t.lastInf().then((i) => [i.type, i.p]), ['endpoint', [20, 0, 20]]);
   await t.hover(await t.modelPt(10, 0, 20), 2, 1);
   assert.deepEqual(await t.lastInf().then((i) => [i.type, i.p]), ['midpoint', [10, 0, 20]]);
+  // the faded geometry outside the group still snaps, with about the same reach as the group's own
+  const cy = await page.evaluate(() => (plumb.view.camera.position.y > 0 ? 1 : -1));
+  await t.hover(await t.modelPt(60, cy * 50, 40), 5, 4);
+  assert.deepEqual(await t.lastInf().then((i) => [i.type, i.p]), ['endpoint', [60, cy * 50, 40]], 'an outside corner');
+  await t.hover(await t.modelPt(40, cy * 50, 40), 0, 5);
+  assert.equal((await t.lastInf()).type, 'edge', 'an outside edge');
   await page.close();
 });
 

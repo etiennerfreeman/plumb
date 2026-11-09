@@ -16,7 +16,7 @@ import { secGeom, cutSegments, cutRegions, buildCutObjects } from './section.js'
 
 const V3 = THREE.Vector3;
 export const AXIS = { x: new V3(1, 0, 0), y: new V3(0, 1, 0), z: new V3(0, 0, 1) };
-export const COLORS = { red: '#d8342b', green: '#2e9e3a', blue: '#2c56d6', sel: '#1d63ff', hover: '#f0a020', edge: '#141414', faded: '#a6a6a6' };
+export const COLORS = { red: '#d8342b', green: '#2e9e3a', blue: '#2c56d6', sel: '#1d63ff', hover: '#f0a020', edge: '#141414', faded: '#8f8f8f' };
 
 export const STYLES = {
   shaded: { label: 'Shaded', faces: 'lit', edges: true, textures: true, bg: 'sky' },
@@ -424,7 +424,7 @@ export class View {
       m.customProgramCacheKey = () => 'sketch' + st.faces + (this.opts.hatch ? 1 : 0);
     }
     if (opacity < 1 || st.faces === 'xray') { m.transparent = true; m.opacity = st.faces === 'xray' ? 0.45 * opacity + 0.05 : opacity; m.depthWrite = false; }
-    if (faded) { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; }
+    if (faded) { m.transparent = true; m.opacity = 0.36; m.depthWrite = false; }
     m.clippingPlanes = this.clipPlanes; m.clipShadows = true;
     this.matCache.set(key, m); return m;
   }
@@ -528,7 +528,7 @@ export class View {
     const node = { def, world, path, faded, instMat: null, geo: { geo: null, triFace: [], faceTris: new Map(), edges: [], groupKeys: [] }, drawing: true };
     this.nodes.push(node);
     const g = this.drawingGeo(def, dw, inst?.dsheets || []);
-    const op = (1 - (inst?.fade || 0)) * (faded ? 0.35 : 1);
+    const op = (1 - (inst?.fade || 0)) * (faded ? 0.5 : 1);
     const RANK = { xf: 1, f: 1.15, m: 1.4, b: 1.8, h: 2.4, c: 3.2 };
     // marker style: the rendered marker plan laid on the ground in place of the line work
     const marker = inst?.dstyle === 'marker' && !faded && this.addMarkerPlane(dw, inst, world, op, sh);
@@ -728,7 +728,7 @@ export class View {
       this.addLines(thin, thinC, 1.0 * w, 1);
       this.addLines(thick, thickC, 2.4 * w, 1);
     }
-    this.addLines(faded, null, 1, 0.35, COLORS.faded);
+    this.addLines(faded, null, 1, 0.55, COLORS.faded);
     this.updateGuideScale();
     this.updateDims();
     this.updateSelection();
