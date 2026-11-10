@@ -49,6 +49,23 @@ function planeNormalFor(app, inf) {
   if (inf.hit && (inf.type === 'endpoint' || inf.type === 'edge' || inf.type === 'midpoint') && inf.hit.point.distanceTo(inf.p) < app.view.pixelWorld(inf.p) * 14) return inf.hit.normal.clone();
   return AXIS.z.clone();
 }
+// on a face that is turned away from the axes, a rectangle lines up with the face's own edges
+// (the straight edge nearest the first click), like SketchUp. Faces already square to the axes keep the usual basis.
+function faceBasis(app, inf, n) {
+  const h = inf.hit; if (app.lock || !h || !h.node?.def?.mesh || Math.abs(h.normal.dot(n)) < 0.9999) return null;
+  const mesh = h.node.def.mesh; const f = mesh.f.get(h.fid); if (!f) return null;
+  const P = (id) => mesh.v.get(id).clone().applyMatrix4(h.node.world);
+  let best = null, bd = Infinity;
+  for (const L of mesh.loops(f)) for (let i = 0; i < L.length; i++) {
+    const ia = L[i], ib = L[(i + 1) % L.length]; const ed = mesh.e.get(ekey(ia, ib)); if (ed && ed.curve) continue; // not the sides of a circle
+    const a = P(ia), b = P(ib); const d = b.clone().sub(a); d.addScaledVector(n, -d.dot(n)); const len = d.length(); if (len < 1e-6) continue;
+    const t = Math.max(0, Math.min(1, inf.p.clone().sub(a).dot(d) / (len * len))); const dist = a.clone().addScaledVector(d, t).distanceTo(inf.p);
+    if (dist < bd) { bd = dist; best = d.divideScalar(len); }
+  }
+  if (!best) return null;
+  const def = planeBasis(n); if (Math.abs(best.dot(def.u)) > 0.99999 || Math.abs(best.dot(def.v)) > 0.99999) return null;
+  return { u: best, v: n.clone().cross(best).normalize() };
+}
 function polySegs(pts, closed, color = '#111', width = 2) {
   const s = [];
   for (let i = 0; i < (closed ? pts.length : pts.length - 1); i++) s.push({ a: pts[i], b: pts[(i + 1) % pts.length], color, width });
@@ -207,7 +224,7 @@ class RectTool extends Tool {
   click(e) {
     if (!this.c1) {
       const inf = this.app.infer(e);
-      this.c1 = inf.p.clone(); this.n = planeNormalFor(this.app, inf); const b = planeBasis(this.n); this.u = b.u; this.v = b.v;
+      this.c1 = inf.p.clone(); this.n = planeNormalFor(this.app, inf); const b = faceBasis(this.app, inf, this.n) || planeBasis(this.n); this.u = b.u; this.v = b.v;
       return;
     }
     const { p } = planePoint(this.app, e, this.n, this.c1);

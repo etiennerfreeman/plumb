@@ -135,3 +135,32 @@ test('pan keeps the grabbed point under the cursor, in perspective and parallel,
   }
   await page.close();
 });
+
+test('a rectangle drawn on a rotated object’s face lines up with that face, and splits it', async () => {
+  const t = await app.open(); const { page } = t;
+  await t.emptyModel();
+  // a 60 × 40 × 30 box turned 30° about the blue axis, and a tilted plank in a turned group
+  await page.evaluate(() => {
+    const V3 = plumb.view.camera.position.constructor; plumb.begin('box'); const m = plumb.model.root.mesh; const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
+    const ids = [[0, 0], [60, 0], [60, 40], [0, 40]].map(([x, y]) => m.newVert(new V3(x * c - y * s, x * s + y * c, 0)));
+    m.pushPull(m.addFace(ids, [], {}, new V3(0, 0, -1)), -30); plumb.changed(plumb.model.root); plumb.view.setView('top'); plumb.view.zoomExtents();
+  });
+  await page.waitForTimeout(1200); await page.keyboard.press('r');
+  const at = (x, y) => t.modelPt(x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6), x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6), 30);
+  await t.click(await at(10, 8));
+  const u = await page.evaluate(() => plumb.tool.u.toArray());
+  const along = Math.max(Math.abs(u[0] * Math.cos(Math.PI / 6) + u[1] * Math.sin(Math.PI / 6)), Math.abs(-u[0] * Math.sin(Math.PI / 6) + u[1] * Math.cos(Math.PI / 6)));
+  assert.ok(along > 0.9999, `rectangle runs along the box’s edges: ${u}`);
+  await t.click(await at(30, 25));
+  assert.equal(await t.faces(), 7, 'the rectangle split the top face');
+  // its new corners sit on the turned grid: in the box's own frame they're 10/30 by 8/25
+  const local = await page.evaluate(() => { const c = Math.cos(-Math.PI / 6), s = Math.sin(-Math.PI / 6); return [...plumb.model.root.mesh.v.values()].filter((p) => p.z > 29).map((p) => [Math.round(p.x * c - p.y * s), Math.round(p.x * s + p.y * c)]).filter(([x]) => x > 1 && x < 59).sort(); });
+  assert.deepEqual(local, [[10, 25], [10, 8], [30, 25], [30, 8]].sort());
+  await page.keyboard.press('Escape');
+  // a box square to the axes keeps the usual width × depth order when you type sizes
+  await page.evaluate(() => { const m = plumb.model.root.mesh; m.f.clear(); m.e.clear(); m.v.clear(); plumb.changed(plumb.model.root); });
+  await t.box(); await page.keyboard.press('Escape'); await page.keyboard.press('r');
+  await t.click(await t.modelPt(5, 5, 30));
+  assert.deepEqual(await page.evaluate(() => plumb.tool.u.toArray().map((n) => Math.abs(Math.round(n)))), [1, 0, 0]);
+  await page.close();
+});
