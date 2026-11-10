@@ -84,6 +84,20 @@ ipcMain.handle('saveProject', async (e, json, name, p) => {
   writeAtomic(p, json); lastSnap.set(p, Date.now());
   return { path: p, name: path.basename(p) };
 });
+// rename the open project's file in place (its name inside the file too), and move its backups along
+ipcMain.handle('renameProject', async (e, p, name) => {
+  try {
+    if (!p || !fs.existsSync(p)) return { error: 'The project file has moved or been deleted, so it can’t be renamed. Use Save As to save it again.' };
+    const base = safe(name).replace(/\.(plumb|json)$/i, ''); const ext = path.extname(p) || '.plumb';
+    const np = path.join(path.dirname(p), base + ext);
+    if (np !== p && fs.existsSync(np) && np.toLowerCase() !== p.toLowerCase()) return { error: `There’s already a file called “${base + ext}” in that folder.` };
+    try { const j = JSON.parse(fs.readFileSync(p, 'utf8')); j.settings = { ...(j.settings || {}), name: String(name) }; writeAtomic(p, JSON.stringify(j)); } catch (err) { /* not readable as a project: rename the file anyway */ }
+    if (np !== p) fs.renameSync(p, np);
+    try { const ob = path.join(DIRS.backups, projectName(p)), nb = path.join(DIRS.backups, projectName(np)); if (ob !== nb && fs.existsSync(ob) && !fs.existsSync(nb)) fs.renameSync(ob, nb); } catch (err) { /* backups stay where they are */ }
+    if (lastSnap.has(p)) { lastSnap.set(np, lastSnap.get(p)); lastSnap.delete(p); }
+    return { path: np, name: path.basename(np) };
+  } catch (err) { return { error: `Couldn’t rename the file: ${err.message}` }; }
+});
 ipcMain.handle('openProject', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Open project', defaultPath: DIRS.projects, properties: ['openFile'], filters: [{ name: 'Plumb project', extensions: ['plumb', 'json'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -125,6 +139,7 @@ function menu() {
       { type: 'separator' },
       { label: 'Save', accelerator: 'Cmd+S', click: send('save') },
       { label: 'Save As…', accelerator: 'Shift+Cmd+S', click: send('saveas') },
+      { label: 'Rename…', click: send('rename') },
       { type: 'separator' },
       { label: 'Show Plumb Folder', click: () => shell.openPath(ROOT) },
       { label: 'Show Backups', click: () => { fs.mkdirSync(DIRS.backups, { recursive: true }); shell.openPath(DIRS.backups); } },

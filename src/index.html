@@ -44,6 +44,11 @@ button { font: inherit; color: inherit; }
 .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; letter-spacing: 0.01em; margin-right: 10px; white-space: nowrap; }
 .brand svg { width: 20px; height: 20px; }
 .brand .doc { font-weight: 400; color: var(--muted); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+body:not(.viewer) .brand .doc { cursor: text; border-radius: 4px; padding: 1px 4px; margin-left: -4px; }
+body:not(.viewer) .brand .doc:hover { background: var(--line); color: var(--ink); }
+.brand:has(.doc-edit) { flex-shrink: 0; }
+.brand .doc:has(.doc-edit) { max-width: none; overflow: visible; padding: 0; }
+.doc-edit { font: inherit; font-weight: 400; color: var(--ink); width: 200px; box-sizing: border-box; padding: 2px 6px; border: 1px solid #1d63ff; border-radius: 4px; background: var(--raised); outline: none; }
 .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 6px; flex: none; }
 .tb { height: 30px; min-width: 30px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--r); background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; flex: none; }
 .tb:hover { background: var(--hover); }

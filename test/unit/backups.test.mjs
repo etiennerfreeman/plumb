@@ -58,3 +58,23 @@ test('unsaved work gets an autosave backup every 10 minutes', async () => {
   const auto = backups('Deck').filter((f) => f.includes('autosave')); assert.equal(auto.length, 1);
   assert.ok(fs.existsSync(path.join(root, 'Projects', '.recovery.plumb')), 'the recovery copy is still written');
 });
+
+test('rename: the file, the name inside it, and its backups folder move together', async () => {
+  const p = path.join(root, 'Projects', 'Smith.plumb');
+  await handlers.saveProject(null, file('one'), 'Smith', p); await handlers.saveProject(null, file('two'), 'Smith', p);
+  assert.equal(backups('Smith').length, 1);
+  const r = await handlers.renameProject(null, p, 'Smith Residence');
+  assert.equal(r.path, path.join(root, 'Projects', 'Smith Residence.plumb'));
+  assert.equal(fs.existsSync(p), false);
+  const j = JSON.parse(fs.readFileSync(r.path, 'utf8'));
+  assert.equal(j.settings.name, 'Smith Residence'); assert.equal(j.n, 'two', 'contents kept');
+  assert.equal(backups('Smith').length, 0); assert.equal(backups('Smith Residence').length, 1, 'backups follow');
+  // a name with characters a file can't have, and a name that's taken
+  const q = (await handlers.renameProject(null, r.path, 'Smith: Phase 2/3')).path;
+  assert.equal(path.basename(q), 'Smith- Phase 2-3.plumb');
+  assert.equal(JSON.parse(fs.readFileSync(q, 'utf8')).settings.name, 'Smith: Phase 2/3');
+  fs.writeFileSync(path.join(root, 'Projects', 'Taken.plumb'), file('x'));
+  assert.match((await handlers.renameProject(null, q, 'Taken')).error, /already a file called “Taken.plumb”/);
+  assert.equal(fs.existsSync(q), true, 'nothing moved');
+  assert.match((await handlers.renameProject(null, path.join(root, 'Projects', 'Gone.plumb'), 'X')).error, /moved or been deleted/);
+});

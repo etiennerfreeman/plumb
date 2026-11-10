@@ -25,3 +25,22 @@ test('project info typed in the panel appears in the title block, also after an 
   await page.close();
 });
 
+
+test('rename the project by clicking its name in the header, or File → Rename…', async () => {
+  const t = await app.open(); const { page } = t;
+  await page.locator('#doc-name').click();
+  const input = page.locator('#doc-name input'); assert.equal(await input.inputValue(), 'Backyard deck');
+  await input.fill('Willzer Deck'); await input.press('Enter'); await page.waitForTimeout(200);
+  assert.equal(await page.locator('#doc-name').textContent(), 'Willzer Deck');
+  assert.equal(await page.evaluate(() => plumb.model.settings.name), 'Willzer Deck');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('plumb-autosave')).settings.name), 'Willzer Deck', 'kept in the working copy');
+  // typing doesn't trigger tools, and Escape cancels
+  await page.locator('#doc-name').click(); await page.locator('#doc-name input').fill('lll'); await page.locator('#doc-name input').press('Escape');
+  assert.equal(await page.locator('#doc-name').textContent(), 'Willzer Deck'); assert.notEqual(await page.evaluate(() => plumb.toolName), 'line');
+  // from the File menu; clicking away keeps the new name
+  await page.locator('[data-cmd="file-menu"]').click(); await page.locator('.menu button:has-text("Rename…")').click();
+  await page.locator('#doc-name input').fill('Willzer Residence'); await page.mouse.click(700, 500); await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => plumb.model.settings.name), 'Willzer Residence');
+  assert.deepEqual(t.errors, []);
+  await page.close();
+});

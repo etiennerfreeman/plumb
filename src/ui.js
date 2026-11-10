@@ -66,6 +66,7 @@ export class UI {
   init() {
     const app = this.app;
     $('tools').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) app.setTool(b.dataset.tool); });
+    { const dn = $('doc-name'); dn.title = 'Click to rename this project'; dn.addEventListener('click', () => this.startRename()); }
     document.querySelector('.top').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.mode) { this.setMode(b.dataset.mode); return; }
@@ -252,6 +253,7 @@ export class UI {
       { label: 'New', run: () => this.setMode('model') || this.confirm('Start a new project?', 'The current project will be cleared. Save it first if you want to keep it.', 'Start new', () => { app.newModel(); app.filePath = null; this.syncNative(); }) },
       { label: 'Open…', key: '⌘O', run: () => this.open() },
       { label: 'Save', key: '⌘S', run: () => this.save() },
+      { label: 'Rename…', run: () => this.startRename() },
       ...(native ? [{ label: 'Save As…', key: '⇧⌘S', run: () => this.save(true) }, { label: 'Show Plumb folder', run: () => native.showFolder() }] : []),
       '-',
       { label: 'Import DWG / DXF…', run: () => pickCADFile(this, app) },
@@ -384,6 +386,33 @@ export class UI {
     } catch (err) { this.toast(err instanceof NewerFileError ? err.message : 'That file isn’t a Plumb project (.plumb or .json saved from Plumb).', 6000); }
   }
   openedMsg(fname) { const from = this.app.model.loadedFrom; return from && from < FORMAT ? `Opened ${fname}. It was saved by an older Plumb; it’s upgraded now, and saving writes the new format.` : `Opened ${fname}`; }
+  // rename the project: in the header (click its name) or File → Rename…; in the Mac app the file on disk is renamed too
+  startRename() {
+    const el = $('doc-name'); if (!el || this.app.viewer || el.querySelector('input')) return;
+    if (!el.offsetParent) { this.promptRename(); return; } // the name is hidden on narrow windows
+    const old = this.docName(); const i = document.createElement('input'); i.type = 'text'; i.className = 'doc-edit'; i.value = old; i.setAttribute('aria-label', 'Project name');
+    el.textContent = ''; el.appendChild(i); i.focus(); i.select();
+    let done = false; const finish = (ok) => { if (done) return; done = true; const v = i.value; i.remove(); el.textContent = this.docName(); if (ok) this.rename(v); };
+    i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } });
+    i.addEventListener('blur', () => finish(true));
+  }
+  promptRename() {
+    this.modal(`<h2>Rename project</h2><div class="kv"><span class="k">Name</span><input type="text" id="rn-name" value="${esc(this.docName())}"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Rename</button></div>`, (m, close) => {
+      const i = m.querySelector('#rn-name'); i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') m.querySelector('[data-ok]').click(); }); setTimeout(() => { i.focus(); i.select(); }, 20);
+      m.querySelector('[data-x]').onclick = close; m.querySelector('[data-ok]').onclick = () => { close(); this.rename(i.value); };
+    });
+  }
+  async rename(name) {
+    const app = this.app; name = String(name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 120);
+    if (!name || name === this.docName()) return false;
+    let note = '';
+    if (native && app.filePath) {
+      if (!native.renameProject) note = ' The file on your Mac keeps its old name until you quit and reopen Plumb once.';
+      else { const r = await native.renameProject(app.filePath, name); if (!r || r.error) { this.toast(r?.error || 'Couldn’t rename the file.', 5000); return false; } app.filePath = r.path; }
+    }
+    app.model.settings.name = name; this.refresh(); this.syncNative(); this.autosave(true); app.sharing?.changedSoon?.();
+    this.toast(`Renamed to “${name}”.${note}`, note ? 5000 : 2200); return true;
+  }
   syncNative() { if (native) native.setTitle?.(this.docName(), this.app.filePath || null); }
   readFile(f) {
     if (!f) return;
@@ -455,10 +484,12 @@ export class UI {
     buildSample(this.app); this.app.reloadFromModel(); this.app.view.setView('iso'); this.autosave();
   }
   menuCommand(c) {
-    if (c === 'save') this.save(); else if (c === 'saveas') this.save(true); else if (c === 'open') this.open();
+    if (c === 'save') this.save(); else if (c === 'saveas') this.save(true); else if (c === 'open') this.open(); else if (c === 'rename') this.startRename();
     else if (c === 'new') this.confirm('Start a new project?', 'The current project will be cleared. Save it first if you want to keep it.', 'Start new', () => { this.app.newModel(); this.app.filePath = null; this.syncNative(); });
   }
-  autosave(now = false) { if (this.app?.viewer) return; // a shared-model viewer never stores anything if (this.recoveryBlocked) return; // the working copy on disk is from a newer Plumb: never overwrite it
+  autosave(now = false) {
+    if (this.app?.viewer) return; // a shared-model viewer never stores anything
+    if (this.recoveryBlocked) return; // the working copy on disk is from a newer Plumb: never overwrite it
     if (now) { const json = JSON.stringify(this.app.model.serialize()); if (native) return native.writeRecovery(json, this.app.filePath || null); try { localStorage.setItem('plumb-autosave', json); } catch (e) {} return; }
     clearTimeout(this._th); this._th = setTimeout(() => { if (this.app.mode === 'model' && !this.app.tool.busy) { this.app.captureThumb(); this.renderModelStrip(); } }, 1500);
     clearTimeout(this._as);
