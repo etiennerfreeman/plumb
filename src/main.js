@@ -12,6 +12,7 @@ import { starterItems } from './components.js';
 import { kitItems } from './kit.js';
 import { linkParams } from './share.js';
 import { Sharing, bootViewer } from './shareUI.js';
+import { welcome } from './onboarding.js';
 
 const ui = new UI();
 const app = new App(ui);
@@ -42,5 +43,5 @@ app.reloadFromModel();
 app.view.setView('iso');
 ui.syncNative();
 if (shared) bootViewer(app, ui, shared);
-else { app.sharing = new Sharing(app, ui); loadLibrary(() => [...starterItems(app.model), ...kitItems(app.model)]); }
+else { app.sharing = new Sharing(app, ui); loadLibrary(() => [...starterItems(app.model), ...kitItems(app.model)]); setTimeout(() => welcome(app, ui), 700); }
 if (!restored) setTimeout(() => ui.toast('This is a sample backyard. File → New starts an empty model.', 5000), 600);

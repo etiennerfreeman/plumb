@@ -12,6 +12,8 @@ Models (3D, SketchUp-style) and Sheets (layout, LayOut-style), with takeoffs and
   (Mac app, everything inlined), `dist/viewer/index.html` (hosted viewer for share links) and
   `test/index.html` (local test page).
 - `docs/` — sharing setup (`sharing-setup.md`) and the Supabase script (`supabase-setup.sql`).
+- `src/onboarding.js`, `src/tour.js` — first-run welcome, tutorial project and guided tours (Plumb and the share-link viewer).
+- `tools/video/record.mjs` — records the intro video (`plumb-intro.mp4`) by driving the app; `node tools/video/record.mjs <out dir>`. Needs ffmpeg.
 - `test/unit/` — fast geometry and data tests in plain Node.
 - `test/e2e/` — browser tests (Playwright + Chromium) against the built test page.
 - `test/sql/` — checks the Supabase script in a throwaway Postgres (run by the unit tests when Postgres is installed).
@@ -28,3 +30,4 @@ Models (3D, SketchUp-style) and Sheets (layout, LayOut-style), with takeoffs and
 
 Copy `dist/app/plumb.html` to `<Plumb folder>/app/plumb.html`; the app reloads itself when
 that file changes. Changes to `electron/` need the app to be quit and reopened.
+The intro video goes next to it as `<Plumb folder>/app/plumb-intro.mp4` (Help → Intro video plays it).

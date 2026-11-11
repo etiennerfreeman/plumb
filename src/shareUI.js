@@ -2,6 +2,7 @@
 import { units } from './units.js';
 import { shareConfig, saveShareConfig, shareReady, backendFor, createShare, editKeyFor, shareLink, sharePayload, viewerToken, tokenHash } from './share.js';
 import { Room, Notices, flyToComment, lsGet, lsSet, OWNER_NAME_KEY, VIEWER_NAME_KEY } from './room.js';
+import { viewerOnboarding, viewerHelp } from './onboarding.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -212,6 +213,10 @@ export async function bootViewer(app, ui, params) {
   };
   await load(true); await loadComments();
   if (v.version !== -1) v.room = new Room({ app, ui, backend: b, id: params.id, role: 'viewer', name: () => lsGet(VIEWER_NAME_KEY), onEvent: async (ev) => { if (ev === 'update') load(false); if (ev === 'poll') { let ver = null; try { ver = await b.version(params.id); } catch (e) { /* offline */ } if (ver == null ? v.version > 0 : ver !== v.version) load(false); } if (ev === 'comment' || ev === 'poll') loadComments(); } });
+  // the name first (everyone sees it), then the welcome slides and tour the first time
+  const getName = () => lsGet(VIEWER_NAME_KEY); const setName = (n) => { lsSet(VIEWER_NAME_KEY, n); v.room?.announce(); v.room?.renderChat(); };
+  app.viewerHelp = () => viewerHelp(ui, app, { title: app.model.settings.name, getName, setName });
+  if (v.version > 0) v.onboarding = viewerOnboarding({ app, getName, setName, title: app.model.settings.name });
   // the Comment tool hands over the two points; ask for the note
   app.onComment = ({ anchor, label }) => {
     const name = lsGet(VIEWER_NAME_KEY);

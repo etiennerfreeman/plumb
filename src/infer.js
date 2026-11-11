@@ -212,7 +212,7 @@ export function infer(view, model, x, y, opts = {}) {
       for (const P of polarDirs(opts.trackAngles, ray.direction)) paths.push({ o: q.p, d: P.d, color: '#2f8f45', what: `${P.what}, from ${q.label}` });
       if (!opts.snaps || opts.snaps.ext !== false) for (const d of q.ext || []) paths.push({ o: q.p, d, color: '#2f8f45', what: `Extension from ${q.label}`, ray: true });
     }
-    if (from) { for (const a of AX) paths.push({ o: from, d: a.d, color: a.color, what: `${AXN[a.key]} axis`, fromAxis: true }); for (const P of polarDirs(opts.polar, ray.direction)) paths.push({ o: from, d: P.d, color: '#2f8f45', what: P.what, fromAxis: true }); }
+    if (from) { const inPl = (d) => !opts.plane || Math.abs(d.dot(opts.plane.n)) <= 1e-3; for (const a of AX) if (inPl(a.d)) paths.push({ o: from, d: a.d, color: a.color, what: `${AXN[a.key]} axis`, fromAxis: true }); for (const P of polarDirs(opts.polar, ray.direction)) if (inPl(P.d)) paths.push({ o: from, d: P.d, color: '#2f8f45', what: P.what, fromAxis: true }); }
     const hits = [];
     for (const P of paths) {
       const q = closestOnLineToRay(P.o, P.d, ray); if (!q) continue; if (P.ray && q.clone().sub(P.o).dot(P.d) <= 0) continue;
@@ -238,7 +238,9 @@ export function infer(view, model, x, y, opts = {}) {
   // axis directions from the start point
   if (from) {
     let best = null, bd = 10;
+    const offPlane = (d) => opts.plane && Math.abs(d.dot(opts.plane.n)) > 1e-3; // drawing flat (a rectangle, a circle): only directions in its plane
     for (const a of AX) {
+      if (offPlane(a.d)) continue;
       const p = closestOnLineToRay(from, a.d, ray); if (!p) continue;
       if (p.distanceTo(from) < 1e-6) continue;
       const s = view.toScreen(p); if (s.behind) continue;
@@ -250,7 +252,7 @@ export function infer(view, model, x, y, opts = {}) {
     // (over a face, only directions lying in that face; the ground plane's angles get a wider catch than the upright planes')
     let pb = null, pdd = 8;
     for (const P of polarDirs(opts.polar, ray.direction)) {
-      if (hit && Math.abs(P.d.dot(hit.normal)) > 1e-3) continue;
+      if ((hit && Math.abs(P.d.dot(hit.normal)) > 1e-3) || offPlane(P.d)) continue;
       const p = closestOnLineToRay(from, P.d, ray); if (!p || p.distanceTo(from) < 1e-6) continue;
       const s = view.toScreen(p); if (s.behind) continue; const d = Math.hypot(s.x - x, s.y - y) + (P.flat ? 0 : 2.5);
       if (d < pdd) { pdd = d; pb = { p, type: 'track', color: '#2f8f45', label: P.what, paths: [{ o: from, d: P.d, color: '#2f8f45' }] }; }

@@ -113,9 +113,10 @@ test('presence: the designer’s screen glows while someone looks, and each sees
 test('chat: reviewer and designer talk, and the conversation is kept for people who come later', async () => {
   const t = await app.open(); const link = await ownerWithShare(t);
   await t.page.locator('.modal [data-x]').click();
+  await t.page.evaluate(() => localStorage.setItem('plumb-viewer-name', 'Ann'));
   const { v } = await openViewer(t, link);
   await v.locator('#chat-pill').click();
-  await v.locator('#chat-name').fill('Ann'); await v.locator('#chat-input').fill('Love the deck!'); await v.locator('#chat-input').press('Enter');
+  await v.locator('#chat-input').fill('Love the deck!'); await v.locator('#chat-input').press('Enter');
   await t.page.waitForFunction(() => document.getElementById('chat-badge').textContent === '1', null, { timeout: 10000 });
   await t.page.locator('#chat-pill').click();
   assert.match(await t.page.locator('#chat-list').textContent(), /Ann.*Love the deck!/s);

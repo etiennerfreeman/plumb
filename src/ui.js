@@ -18,6 +18,7 @@ import { renderPlantBrowser } from './drawings/plantbrowser.js';
 import { renderComponentsPanel } from './compPanel.js';
 import { onLibrary } from './library.js';
 import { openEstimate } from './estimateUI.js';
+import { welcome, playIntro, openTutorial } from './onboarding.js';
 import { exportOBJ, exportSTL, exportGLB, exportPNG, deliver, native } from './io.js';
 
 const ic = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -343,18 +344,25 @@ export class UI {
     });
   }
   help(show) {
+    if (this.app.viewer) { this.app.viewerHelp?.(); return; }
+    const top = `<div class="help-actions"><button class="btn" data-h="video">▶ Intro video</button><button class="btn" data-h="tutorial">Tutorial project &amp; tour</button><button class="btn" data-h="welcome">Welcome screen</button></div>`;
+    const wire = (m, close) => {
+      m.querySelector('[data-h="video"]').onclick = () => { close(); playIntro(this); };
+      m.querySelector('[data-h="welcome"]').onclick = () => { close(); welcome(this.app, this, { force: true }); };
+      m.querySelector('[data-h="tutorial"]').onclick = () => { close(); this.confirm('Open the tutorial project?', 'It replaces what’s open now. Save your work first if you want to keep it.', 'Open tutorial', () => openTutorial(this.app, this)); };
+    };
     if (this.app.mode === 'drawings') {
       const r3 = [...Object.entries(COMMANDS), ...Object.entries(BUILTINS)].filter(([k]) => k !== 'HELP').map(([k, v]) => [v.label, [k, ...v.alias.slice(0, 2)].join(' · ')]).concat([['Repeat last command', 'Enter or Space'], ['Cancel', 'Esc'], ['Ortho / Polar / Snap', 'F8 / F10 / F3']]);
-      this.modal(`<h2>Drawing commands</h2><p>Type a full command name or its short alias, at any time; the command line suggests matches as you type (↑↓ to choose, Tab to complete) and fixes small typos. Points: <code>x,y</code>, <code>@x,y</code>, <code>@len&lt;angle</code>, or just a length to go that far toward the cursor. Lengths take feet and inches (<code>12'6</code>).</p><div class="help">${r3.map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-x>Done</button></div>`, (m, close) => { m.querySelector('[data-x]').onclick = close; m.querySelector('[data-x]').focus(); });
+      this.modal(`${top}<h2>Drawing commands</h2><p>Type a full command name or its short alias, at any time; the command line suggests matches as you type (↑↓ to choose, Tab to complete) and fixes small typos. Points: <code>x,y</code>, <code>@x,y</code>, <code>@len&lt;angle</code>, or just a length to go that far toward the cursor. Lengths take feet and inches (<code>12'6</code>).</p><div class="help">${r3.map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-x>Done</button></div>`, (m, close) => { wire(m, close); m.querySelector('[data-x]').onclick = close; m.querySelector('[data-x]').focus(); });
       return;
     }
     if (this.app.mode === 'sheets') {
       const r2 = [['Select', 'Space'], ['View', 'W'], ['Text', 'T'], ['Label', 'L'], ['Dimension', 'D'], ['Rectangle', 'R'], ['Line', 'N'], ['Image', 'I'], ['Orbit or pan a view', 'double-click it'], ['Edit text', 'double-click it'], ['Edit title block', 'double-click it'], ['Nudge', 'arrow keys (Shift: 1/4″)'], ['Duplicate', '⌘D'], ['Copy / Paste', '⌘C / ⌘V'], ['Zoom', '⌘ + scroll, ⌘= / ⌘−'], ['Fit sheet', '⌘0'], ['Undo / Redo', '⌘Z / ⇧⌘Z'], ['Finish / cancel', 'Esc']];
-      this.modal(`<h2>Sheets shortcuts</h2><p>Views stay linked to the model and its scenes, so sheets update when you change the design. Text can include fields such as {Project}, {Client} or {Sheet number}.</p><div class="help">${r2.map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-x>Done</button></div>`, (m, close) => { m.querySelector('[data-x]').onclick = close; m.querySelector('[data-x]').focus(); });
+      this.modal(`${top}<h2>Sheets shortcuts</h2><p>Views stay linked to the model and its scenes, so sheets update when you change the design. Text can include fields such as {Project}, {Client} or {Sheet number}.</p><div class="help">${r2.map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-x>Done</button></div>`, (m, close) => { wire(m, close); m.querySelector('[data-x]').onclick = close; m.querySelector('[data-x]').focus(); });
       return;
     }
     const rows = [['Select', 'Space'], ['Line', 'L'], ['Arc', 'A'], ['Rectangle', 'R'], ['Circle', 'C'], ['Push/Pull', 'P'], ['Offset', 'F'], ['Move', 'M'], ['Rotate', 'Q'], ['Scale', 'S'], ['Tape Measure', 'T'], ['Dimension', 'D'], ['Paint Bucket', 'B'], ['Eraser', 'E'], ['Orbit', 'O or middle-drag'], ['Pan', 'H or Shift+middle-drag'], ['Zoom', 'Z or scroll'], ['Zoom extents', 'Shift+Z'], ['Lock red / green / blue axis', '→ / ← / ↑'], ['Lock current inference', 'hold Shift'], ['Copy while moving', 'Option or Ctrl'], ['Make group', 'G'], ['Make component', 'Shift+G'], ['Undo / Redo', '⌘Z / ⇧⌘Z'], ['Copy / Paste', '⌘C / ⌘V'], ['Delete', 'Delete'], ['Close group', 'Esc'], ['Type a value', 'just type, then Enter']];
-    this.modal(`<h2>Keyboard shortcuts</h2><p>Typing a number at any point goes to the Measurements box: <code>8'</code>, <code>2' 6"</code>, <code>3 1/2"</code>, <code>1.2m</code>, <code>8',4'</code> for rectangles, <code>5x</code> or <code>/5</code> after a copy.</p><div class="help">${rows.map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-x>Done</button></div>`, (m, close) => { m.querySelector('[data-x]').onclick = close; m.querySelector('[data-x]').focus(); });
+    this.modal(`${top}<h2>Keyboard shortcuts</h2><p>Typing a number at any point goes to the Measurements box: <code>8'</code>, <code>2' 6"</code>, <code>3 1/2"</code>, <code>1.2m</code>, <code>8',4'</code> for rectangles, <code>5x</code> or <code>/5</code> after a copy.</p><div class="help">${rows.map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-x>Done</button></div>`, (m, close) => { wire(m, close); m.querySelector('[data-x]').onclick = close; m.querySelector('[data-x]').focus(); });
   }
 
   // ---------- file operations ----------

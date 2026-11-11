@@ -27,11 +27,12 @@ export async function startApp() {
   if (!fs.existsSync(path.join(ROOT, 'test/index.html'))) throw new Error('test/index.html is missing: run `npm run build` first');
   const server = await serve(); const port = server.address().port;
   const browser = await chromium.launch({ executablePath: CHROME, args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
-  async function open() {
+  async function open(opts = {}) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }); const page = await ctx.newPage(); page.once('close', () => { if (!ctx.pages().length) ctx.close().catch(() => {}); });
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${port}/test/index.html`);
-    await page.evaluate(() => { try { localStorage.clear(); } catch (e) { /* ignore */ } });
+    // fresh storage, but past the first-run welcome and the share-link name prompt and tour (tested on their own)
+    await page.evaluate((first) => { try { localStorage.clear(); if (!first) { localStorage.setItem('plumb-welcomed', '1'); localStorage.setItem('plumb-viewer-onboarded', '1'); localStorage.setItem('plumb-viewer-name', 'Tester'); } } catch (e) { /* ignore */ } }, !!opts.firstRun);
     await page.reload();
     await page.waitForFunction(() => window.plumb && window.plumb.view && window.plumb.sheets && window.plumb.drawings, null, { timeout: 30000 });
     await page.waitForTimeout(600);

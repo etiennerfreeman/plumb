@@ -416,6 +416,44 @@ body.chat-open .toasts { bottom: calc(40px + min(50vh, 440px) + 12px); }
 .notif.open .notif-b { white-space: pre-wrap; }
 .notif-x { display: none; gap: 6px; margin-top: 8px; justify-content: flex-end; }
 .notif.open .notif-x { display: flex; }
+/* onboarding: guided tour, slides, name prompt, welcome */
+.tour-spot { position: fixed; z-index: 95; border-radius: 9px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(15, 18, 16, .45), 0 0 0 2px #1d63ff, 0 0 18px 4px rgba(29, 99, 255, .45); transition: left .25s, top .25s, width .25s, height .25s; }
+.tour-spot.none { box-shadow: 0 0 0 9999px rgba(15, 18, 16, .45); }
+.tour-card { position: fixed; z-index: 96; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); padding: 12px 14px 12px; font-size: 13px; line-height: 1.45; transition: left .25s, top .25s; }
+.tour-card h3 { margin: 4px 0 4px; font-size: 15px; }
+.tour-body kbd, .slide-text kbd, .help-actions + p kbd { font: 600 11px var(--font-ui); border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--raised); }
+.tour-body code, .slide-text code { font: 12px var(--font-mono); background: var(--bg); padding: 0 3px; border-radius: 3px; }
+.tour-top { display: flex; justify-content: space-between; align-items: center; }
+.tour-count { font: 600 11px var(--font-ui); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tour-x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.tour-task { display: flex; gap: 8px; align-items: center; margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: rgba(29, 99, 255, .08); color: #1d63ff; font-weight: 600; font-size: 12px; }
+.tour-dot { width: 9px; height: 9px; border-radius: 50%; background: #1d63ff; flex: none; animation: tourpulse 1.4s ease-in-out infinite; }
+@keyframes tourpulse { 50% { box-shadow: 0 0 0 5px rgba(29, 99, 255, .2); } }
+.tour-card.passed .tour-task { background: rgba(22, 163, 74, .1); color: #16a34a; }
+.tour-card.passed .tour-dot { background: #16a34a; animation: none; }
+.tour-nav, .slide-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.tour-dots { display: flex; gap: 4px; }
+.tour-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.tour-dots i.past { background: #8fb0ff; } .tour-dots i.on { background: #1d63ff; width: 16px; border-radius: 3px; }
+.slides { width: min(560px, 100%); padding: 0; gap: 0; overflow: hidden; }
+.slide-art { background: linear-gradient(180deg, var(--bg), var(--panel)); color: var(--ink); padding: 22px 30px 8px; display: grid; place-items: center; }
+.slide-art svg { width: 100%; max-width: 360px; height: auto; }
+.slide-text { padding: 6px 24px 0; display: grid; gap: 6px; }
+.slide-text h2 { font-size: 19px; }
+.slide-text p { font-size: 14px; line-height: 1.55; color: var(--muted); min-height: 4.6em; }
+.slides .slide-nav { padding: 14px 20px 18px; }
+.name-ask { width: min(420px, 100%); }
+.name-form { display: flex; gap: 8px; } .name-form input { flex: 1; min-width: 0; font-size: 14px; padding: 7px 10px; }
+.help-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.welcome { display: grid; gap: 12px; justify-items: center; text-align: center; padding: 8px 4px 4px; }
+.welcome-mark { width: 40px; height: 40px; color: #1d63ff; }
+.welcome h2 { font-size: 22px; } .welcome > p { max-width: 46ch; }
+.welcome-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; margin-top: 6px; }
+@media (max-width: 700px) { .welcome-cards { grid-template-columns: 1fr; } }
+.welcome-card { display: grid; gap: 6px; align-content: start; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--ink); cursor: pointer; font: inherit; }
+.welcome-card:hover { border-color: #1d63ff; box-shadow: 0 0 0 3px rgba(29, 99, 255, .12); }
+.welcome-card b { font-size: 14px; } .welcome-card span { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.intro-video { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 16 / 9; }
 .cm-row { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .cm-row > b { color: #fff; background: #e0702a; border-radius: 9px; min-width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; flex: none; }
 .cm-row.done { opacity: .55; }
