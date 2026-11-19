@@ -18,6 +18,7 @@ import { renderPlantBrowser } from './drawings/plantbrowser.js';
 import { renderComponentsPanel } from './compPanel.js';
 import { onLibrary } from './library.js';
 import { openEstimate } from './estimateUI.js';
+import { renderProject } from './studio/desk.js';
 import { welcome, playIntro, openTutorial } from './onboarding.js';
 import { exportOBJ, exportSTL, exportGLB, exportPNG, deliver, native } from './io.js';
 
@@ -521,7 +522,7 @@ export class UI {
     if (dwf) { banner.hidden = false; $('ctx-name').textContent = `Editing drawing: ${dwf.dw.name}`; $('ctx-close').textContent = 'Done'; }
     else if (app.ctxPath.length) { const r = app.model.resolve(app.ctxPath); banner.hidden = false; $('ctx-name').textContent = `Editing: ${r.def.name}`; $('ctx-close').textContent = 'Close'; } else banner.hidden = true;
     this.renderModelStrip(); this.renderModelPlants(); this.renderSite(); this.renderEntity(); this.renderMaterials(); this.renderStyles(); this.renderComponents(); this.renderOutliner(); this.renderScenes(); this.renderSections(); this.renderModelInfo();
-    if (app.mode === 'sheets') app.sheets?.refresh(); else if (app.mode === 'drawings') app.drawings?.refresh(); else this.status();
+    if (app.mode === 'sheets') app.sheets?.refresh(); else if (app.mode === 'drawings') app.drawings?.refresh(); else if (app.mode === 'project') renderProject(this); else this.status();
   }
 
   // ---------- the models strip (left of the model space) ----------
@@ -557,9 +558,12 @@ export class UI {
     const prev = app.mode;
     if (prev === 'sheets') app.sheets.exit();
     if (prev === 'drawings') app.drawings.exit();
-    document.body.classList.remove('mode-sheets', 'mode-drawings');
+    if (prev === 'model') app.captureThumb(); // so the desk can preview the model as it is now
+    if (prev === 'project') app.view.endOffscreen();
+    document.body.classList.remove('mode-sheets', 'mode-drawings', 'mode-project');
     app.mode = m;
-    if (m === 'sheets') { document.body.classList.add('mode-sheets'); app.sheets.enter(); }
+    if (m === 'project') { document.body.classList.add('mode-project'); app.view.beginOffscreen(); renderProject(this); }
+    else if (m === 'sheets') { document.body.classList.add('mode-sheets'); app.sheets.enter(); }
     else if (m === 'drawings') { document.body.classList.add('mode-drawings'); app.view.endOffscreen(); app.drawings.enter(arg); }
     else { app.view.endOffscreen(); app.view.resize(); app.view.rebuild(); this.refresh(); this.toolChanged(app.toolName); }
     document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
