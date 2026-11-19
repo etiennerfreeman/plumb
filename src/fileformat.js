@@ -7,7 +7,7 @@
 //   3. add a test in test/unit/fileformat.test.mjs with a small file in the old shape
 // Migrations only ever move forward one step, and must work on files that are missing optional parts.
 
-export const FORMAT = 2;
+export const FORMAT = 3;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -26,6 +26,11 @@ export const MIGRATIONS = {
     j.models = arr(j.models);
     if (!j.models.length) j.models = [{ id: 'm1', name: j.settings.name || 'Model', geo: null, thumb: null }];
     if (!j.models.some((m) => m.id === j.activeModel)) j.activeModel = j.models[0].id;
+  },
+  // 2 → 3: the Studio. Projects carry their work items (tasks), invoices and the timesheet invoices draw on.
+  // Existing projects start with none of each.
+  2: (j) => {
+    j.tasks = arr(j.tasks); j.invoices = arr(j.invoices); j.timesheet = arr(j.timesheet);
   },
 };
 

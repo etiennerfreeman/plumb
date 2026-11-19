@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { MeshData } from './mesh.js';
 import { MATERIAL_PRESETS } from './textures.js';
 import { FORMAT, upgradeProject } from './fileformat.js';
+import { normalizeTasks } from './studio/tasks.js';
 
 let uid = 1;
 let gen = 1; // geometry generation counter: every change gets a fresh, never-reused number
@@ -24,6 +25,8 @@ export class Model {
     this.drawings = []; // 2D drawings (Drawings mode)
     this.symbols = {}; // drawing symbols (blocks), shared by all drawings
     this.plants = []; // custom plants added to the library
+    // the Studio's work: tasks, invoices and the timesheet they draw on (see src/studio/)
+    this.tasks = []; this.invoices = []; this.timesheet = [];
     this.sections = []; this.activeSection = null; // section planes
     // a project can hold several models; the active one lives in the fields above, the others are stored here
     this.models = [{ id: 'm1', name: 'Model', geo: null, thumb: null }]; this.activeModel = 'm1';
@@ -147,6 +150,7 @@ export class Model {
       drawings: this.drawings,
       symbols: this.symbols,
       plants: this.plants,
+      tasks: this.tasks, invoices: this.invoices, timesheet: this.timesheet,
       sections: this.sections, activeSection: this.activeSection,
       models: geoOnly ? undefined : this.models.map((m) => ({ id: m.id, name: m.name, geo: m.geo, thumb: m.thumb || null })), activeModel: this.activeModel,
     };
@@ -171,6 +175,10 @@ export class Model {
     this.drawings = j.drawings ? JSON.parse(JSON.stringify(j.drawings)) : [];
     this.symbols = j.symbols ? JSON.parse(JSON.stringify(j.symbols)) : {};
     this.plants = j.plants ? JSON.parse(JSON.stringify(j.plants)) : [];
+    if (!keepHistory) {
+      this.tasks = normalizeTasks(JSON.parse(JSON.stringify(j.tasks || [])));
+      this.invoices = JSON.parse(JSON.stringify(j.invoices || [])); this.timesheet = JSON.parse(JSON.stringify(j.timesheet || []));
+    } // undo/redo keep the current tasks, invoices and timesheet: undoing a model edit never undoes a decision
     this.sections = j.sections ? JSON.parse(JSON.stringify(j.sections)) : []; this.activeSection = j.activeSection || null;
     this.models = j.models && j.models.length ? j.models.map((m) => ({ ...m, geo: m.geo ? JSON.parse(JSON.stringify(m.geo)) : null })) : [{ id: 'm1', name: (j.settings && j.settings.name) || 'Model', geo: null, thumb: null }];
     this.activeModel = j.activeModel && this.models.some((m) => m.id === j.activeModel) ? j.activeModel : this.models[0].id;

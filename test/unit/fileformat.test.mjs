@@ -61,3 +61,19 @@ test('something that is not a Plumb file is refused', () => {
   assert.throws(() => upgradeProject({ hello: 1 }), /not a Plumb project/);
   assert.throws(() => upgradeProject(null), /not a Plumb project/);
 });
+
+test('a format-2 project upgrades to format 3 with an empty task list', () => {
+  const f2 = { ...oldFile(), format: 2, drawings: [], models: [{ id: 'm1', name: 'Deck', geo: null, thumb: null }], activeModel: 'm1' };
+  const { j, from } = upgradeProject(structuredClone(f2));
+  assert.equal(from, 2); assert.equal(j.format, 3);
+  assert.deepEqual(j.tasks, []); assert.deepEqual(j.invoices, []); assert.deepEqual(j.timesheet, []);
+  const m = new Model(); m.load(structuredClone(f2));
+  assert.deepEqual(m.tasks, []); assert.equal(m.settings.name, 'Old deck');
+  const saved = m.serialize(); assert.equal(saved.format, FORMAT); assert.deepEqual(saved.tasks, []);
+});
+
+test('the 2 → 3 upgrade keeps tasks a file already has', () => {
+  const t = { id: 't1', title: 'Base plan', room: 'survey', assignee: 'site-analyst', status: 'drafting', log: [], thread: [] };
+  const { j } = upgradeProject({ ...oldFile(), format: 2, tasks: [t] });
+  assert.deepEqual(j.tasks, [t]);
+});
