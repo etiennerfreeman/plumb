@@ -442,6 +442,23 @@ body.mode-project .model-only, body:not(.mode-project) .project-only, body.mode-
 .ps-meta { color: var(--p-muted); font-size: 12px; white-space: nowrap; }
 .ps-log { margin: 0 0 12px; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 12px; }
 .ps-modal { min-width: min(560px, 90vw); }
+.ps-crewbox { display: flex; align-items: center; gap: 14px; }
+.ps-costline { margin: -16px 0 0; font-size: 12px; color: var(--p-muted); }
+.ps-ask { display: grid; gap: 4px; }
+.ps-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ps-working { margin: 0; display: flex; align-items: center; gap: 10px; color: var(--p-ink); }
+.ps-pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--p-lav); animation: ps-pulse 1.4s ease-in-out infinite; }
+@keyframes ps-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .ps-pulse { animation: none; } }
+.ps-brief { line-height: 1.5; }
+.ps-brief h4 { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--p-lav-ink); }
+.ps-brief p { margin: 0; }
+.ps-brief ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.ps-modal .field { display: grid; gap: 6px; margin: 12px 0; }
+.ps-modal .field label { font-weight: 600; }
+.ps-modal .field input, .ps-modal .field select { font: inherit; padding: 6px 8px; }
+.ps-modal .ps-hint { color: var(--muted, #666); margin: 0; }
+
 .ps-table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-variant-numeric: tabular-nums; }
 .ps-table th, .ps-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
 .ps-table .num { text-align: right; }
