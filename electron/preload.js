@@ -11,4 +11,11 @@ contextBridge.exposeInMainWorld('plumbNative', {
   readLibrary: (file) => ipcRenderer.invoke('readLibrary', file),
   writeLibrary: (file, text) => ipcRenderer.invoke('writeLibrary', file, text),
   paths: () => ipcRenderer.invoke('paths'),
+  // the AI crew: the API key never comes back to the page
+  crew: {
+    status: () => ipcRenderer.invoke('crewStatus'),
+    setKey: (key) => ipcRenderer.invoke('crewSetKey', key),
+    clearKey: () => ipcRenderer.invoke('crewClearKey'),
+    request: (body) => ipcRenderer.invoke('crewRequest', body),
+  },
 });

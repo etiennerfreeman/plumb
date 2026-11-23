@@ -1,5 +1,6 @@
 // Plumb — thin Mac shell. Loads <Plumb folder>/app/plumb.html and reloads when it changes.
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage } = require('electron');
+const { makeCrewBridge } = require('./crew.js');
 const path = require('path');
 const fs = require('fs');
 
@@ -8,6 +9,7 @@ const ROOT = path.resolve(process.execPath, '..', '..', '..', '..');
 const DIRS = { app: path.join(ROOT, 'app'), projects: path.join(ROOT, 'Projects'), library: path.join(ROOT, 'Library'), exports: path.join(ROOT, 'Exports'), backups: path.join(ROOT, 'Backups') };
 for (const d of Object.values(DIRS)) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) {} }
 const PAGE = path.join(DIRS.app, 'plumb.html');
+const SETTINGS = path.join(ROOT, 'Settings'); // crew key (encrypted) lives here
 const RECOVERY = path.join(DIRS.projects, '.recovery.plumb');
 app.setName('Plumb');
 
@@ -127,6 +129,14 @@ ipcMain.handle('showFolder', async (e, which) => { shell.openPath(DIRS[which] ||
 ipcMain.handle('readLibrary', async (e, file) => { try { return fs.readFileSync(path.join(DIRS.library, path.basename(file)), 'utf8'); } catch (err) { return null; } });
 ipcMain.handle('writeLibrary', async (e, file, text) => { writeAtomic(path.join(DIRS.library, path.basename(file)), text); return true; });
 ipcMain.handle('paths', async () => ({ root: ROOT, ...DIRS }));
+
+// ---- the AI crew: the API key stays here, encrypted; the page only sends requests ----
+let crew = null;
+const crewBridge = () => crew || (crew = makeCrewBridge({ safeStorage, fs, path, dir: SETTINGS }));
+ipcMain.handle('crewStatus', async () => crewBridge().status());
+ipcMain.handle('crewSetKey', async (e, key) => crewBridge().setKey(key));
+ipcMain.handle('crewClearKey', async () => crewBridge().clearKey());
+ipcMain.handle('crewRequest', async (e, body) => crewBridge().request(body));
 
 // ---- menus ----
 function menu() {

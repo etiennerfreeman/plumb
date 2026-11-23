@@ -1,0 +1,63 @@
+// The Mac side of the crew: the API key is stored encrypted and never returned to the page.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { makeCrewBridge, API_URL } = require('../../electron/crew.js');
+
+const KEY = 'sk-ant-api03-' + 'x'.repeat(40);
+// stand-in for Electron's safeStorage: reversible, but never stores the key as plain text
+const fakeSafe = (available = true) => ({
+  isEncryptionAvailable: () => available,
+  encryptString: (s) => Buffer.from(s.split('').reverse().join(''), 'utf8').map((b) => b ^ 0x5a),
+  decryptString: (b) => Buffer.from(b).map((x) => x ^ 0x5a).toString('utf8').split('').reverse().join(''),
+});
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plumb-crew-'));
+
+test('a key is saved encrypted and the page can only learn whether one is set', () => {
+  const dir = tmp(); const b = makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir });
+  assert.deepEqual(b.status(), { encryption: true, set: false });
+  assert.equal(b.setKey(KEY).ok, true);
+  assert.deepEqual(b.status(), { encryption: true, set: true });
+  const raw = fs.readFileSync(path.join(dir, 'crew-key.bin'));
+  assert.ok(!raw.toString('utf8').includes('sk-ant'), 'not stored as plain text');
+  assert.ok(!JSON.stringify(b.status()).includes('sk-ant'));
+  b.clearKey(); assert.equal(b.status().set, false);
+});
+
+test('bad keys and missing encryption are refused', () => {
+  assert.equal(makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir: tmp() }).setKey('hello').ok, false);
+  const d = tmp(); assert.equal(makeCrewBridge({ safeStorage: fakeSafe(false), fs, path, dir: d }).setKey(KEY).ok, false);
+  assert.equal(fs.existsSync(path.join(d, 'crew-key.bin')), false);
+});
+
+test('requests go only to the Messages API, with the key added on this side', async () => {
+  const dir = tmp(); let sent = null;
+  const fetch = async (url, init) => { sent = { url, init }; return { ok: true, status: 200, json: async () => ({ content: [], usage: { input_tokens: 1, output_tokens: 1 } }) }; };
+  const b = makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir, fetch });
+  assert.match((await b.request({ model: 'claude-sonnet-5-5', messages: [{ role: 'user', content: 'hi' }] })).error, /No Claude API key/);
+  b.setKey(KEY);
+  const r = await b.request({ model: 'claude-sonnet-5-5', max_tokens: 999999, messages: [{ role: 'user', content: 'hi' }], tools: [], system: 's', url: 'https://evil.example', headers: { x: 1 } });
+  assert.equal(r.ok, true);
+  assert.equal(sent.url, API_URL);
+  assert.equal(sent.init.headers['x-api-key'], KEY);
+  const body = JSON.parse(sent.init.body);
+  assert.deepEqual(Object.keys(body).sort(), ['max_tokens', 'messages', 'model', 'system', 'tools']);
+  assert.equal(body.max_tokens, 16000);
+  assert.ok(!JSON.stringify(r).includes(KEY), 'the key is never in the reply');
+  assert.match((await b.request({ model: 'gpt-x', messages: [{ role: 'user', content: 'hi' }] })).error, /Unknown model/);
+});
+
+test('API errors come back as plain messages', async () => {
+  const dir = tmp();
+  const b = makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir, fetch: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) }) });
+  b.setKey(KEY);
+  const r = await b.request({ model: 'claude-sonnet-5-5', messages: [{ role: 'user', content: 'hi' }] });
+  assert.deepEqual(r, { ok: false, status: 401, error: 'invalid x-api-key' });
+  const c = makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir, fetch: async () => { throw new Error('offline'); } });
+  assert.match((await c.request({ model: 'claude-sonnet-5-5', messages: [{ role: 'user', content: 'hi' }] })).error, /Couldn’t reach Claude: offline/);
+});
