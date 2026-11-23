@@ -64,7 +64,7 @@ export function createTask(o) {
   const t = {
     id: o.id || newId(), title: String(o.title).trim(), room: o.room, assignee, kind: o.kind || 'work',
     gated: false, status: 'drafting', note: o.note || '', link: o.link ? { ...o.link } : null,
-    created: at, updated: at, log: [{ at, by, action: 'created' }], thread: [],
+    created: at, updated: at, log: [{ at, by, action: 'created' }], thread: [], cost: [],
   };
   t.gated = isGated({ ...t, gated: !!o.gated });
   return t;
@@ -158,6 +158,40 @@ export function setCrew(settings, on) { settings.crew = !!on; return settings; }
 export function normalizeTasks(list) {
   return (Array.isArray(list) ? list : []).filter((t) => t && typeof t === 'object' && t.id).map((t) => ({
     ...t, log: Array.isArray(t.log) ? t.log : [], thread: Array.isArray(t.thread) ? t.thread : [],
-    link: t.link || null, gated: isGated(t),
+    link: t.link || null, gated: isGated(t), cost: Array.isArray(t.cost) ? t.cost : [],
   }));
+}
+
+// ---- crew work on a task ----
+
+// A crew member writes its draft (the work itself) while the task is with the crew: drafting or revise.
+// Once it's on Etienne's desk or decided, the draft is frozen.
+export function writeDraft(t, by, draft, o = {}) {
+  if (!isActor(by)) throw new TaskError(`Unknown actor “${by}”.`);
+  if (by !== ETIENNE && by !== t.assignee) throw new TaskError(`${actorName(by)} isn’t working on this task.`);
+  if (t.status !== 'drafting' && t.status !== 'revise') throw new TaskError('The draft can only change while the task is with the crew.');
+  const at = iso(o.now);
+  t.draft = { ...draft, by, at }; t.updated = at;
+  t.log.push({ at, by, action: 'draft' });
+  return t;
+}
+
+// API usage is a cost of the job, never billable. entry: { model, input, output, cacheRead?, cacheWrite?, usd }
+export function recordCost(t, by, entry, o = {}) {
+  if (!isActor(by) || by === ETIENNE) throw new TaskError('Only crew work has an API cost.');
+  const usd = Number(entry.usd); if (!(usd >= 0)) throw new TaskError('A cost needs a dollar amount.');
+  t.cost = Array.isArray(t.cost) ? t.cost : [];
+  t.cost.push({ at: iso(o.now), by, model: entry.model, input: entry.input || 0, output: entry.output || 0, cacheRead: entry.cacheRead || 0, cacheWrite: entry.cacheWrite || 0, usd });
+  return t;
+}
+export const taskCost = (t) => Math.round((t.cost || []).reduce((s, c) => s + (Number(c.usd) || 0), 0) * 1e6) / 1e6;
+export const crewCost = (tasks) => Math.round((tasks || []).reduce((s, t) => s + taskCost(t), 0) * 1e6) / 1e6;
+
+// one crew work session on a task: what it cost and how it ended (finished, paused at the cap, failed)
+export function logRun(t, by, { usd = 0, outcome, note } = {}, o = {}) {
+  if (!Object.hasOwn(CREW, by)) throw new TaskError('Only crew members run jobs.');
+  const at = iso(o.now); const e = { at, by, action: 'run', outcome, usd: Math.round(usd * 1e6) / 1e6 };
+  if (note) e.note = String(note);
+  t.log.push(e); t.updated = at;
+  return t;
 }
