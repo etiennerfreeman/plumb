@@ -12,6 +12,7 @@ const CHROME = process.env.PLUMB_CHROMIUM || ['/opt/pw-browsers/chromium', '/opt
 
 function serve() {
   const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/test/__blank__')) { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>blank</title>'); return; }
     const p = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
     if (!p.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
     fs.readFile(p, (err, data) => {
@@ -30,10 +31,12 @@ export async function startApp() {
   async function open(opts = {}) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }); const page = await ctx.newPage(); page.once('close', () => { if (!ctx.pages().length) ctx.close().catch(() => {}); });
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(`http://127.0.0.1:${port}/test/index.html`);
+    // set up storage on a blank page of the same origin first: if Plumb were already running, its own
+    // startup timers (the first-run welcome marks itself seen after 700 ms) could race the setup
+    await page.goto(`http://127.0.0.1:${port}/test/__blank__`);
     // fresh storage, but past the first-run welcome and the share-link name prompt and tour (tested on their own)
     await page.evaluate((first) => { try { localStorage.clear(); if (!first) { localStorage.setItem('plumb-welcomed', '1'); localStorage.setItem('plumb-viewer-onboarded', '1'); localStorage.setItem('plumb-viewer-name', 'Tester'); } } catch (e) { /* ignore */ } }, !!opts.firstRun);
-    await page.reload();
+    await page.goto(`http://127.0.0.1:${port}/test/index.html`);
     await page.waitForFunction(() => window.plumb && window.plumb.view && window.plumb.sheets && window.plumb.drawings, null, { timeout: 30000 });
     await page.waitForTimeout(600);
     return { page, errors, ...helpers(page) };
