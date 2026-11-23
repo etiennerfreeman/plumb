@@ -17,7 +17,6 @@ import * as comps from './components.js';
 import { addItem } from './library.js';
 import { saveDialog } from './compPanel.js';
 import { getPlant } from './drawings/plants.js';
-import { toggleDevMode } from './studio/desk.js';
 
 const V3 = THREE.Vector3;
 
@@ -592,7 +591,6 @@ export class App {
   isSelected(it) { return it.type === 'face' ? this.sel.faces.has(it.id) : it.type === 'edge' ? this.sel.edges.has(it.key) : this.sel.insts.has(it.id); }
 
   onKey(e) {
-    if (e.code === 'KeyD' && e.altKey && (e.metaKey || e.ctrlKey)) { e.preventDefault(); toggleDevMode(this.ui); return; } // developer mode (sample desk tasks)
     if (this.mode === 'project') { // the desk: no model shortcuts here (undo would change the model unseen)
       const t = e.target; if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
       const k = e.key.toLowerCase();

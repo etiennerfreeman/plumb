@@ -13,10 +13,12 @@ test('the desk card: sample tasks, decisions, and tracing an invoice back', asyn
   await page.click('[data-mode="project"]');
   assert.equal(await page.evaluate(() => plumb.mode), 'project');
   assert.match(await page.textContent('#project-space'), /Nothing is waiting on you/);
-  assert.equal(await page.locator('#ps-sample').count(), 0, 'sample tasks are developer-only');
-
-  await page.keyboard.press('Meta+Alt+KeyD'); await page.waitForTimeout(100);
-  await page.click('#ps-sample'); await page.waitForTimeout(100);
+  // File › Add sample desk tasks appears only in the Project space
+  await page.click('[data-mode="model"]'); await page.click('[data-cmd="file-menu"]');
+  assert.equal(await page.getByText('Add sample desk tasks').count(), 0, 'not offered outside the Project space');
+  await page.keyboard.press('Escape'); await page.click('[data-mode="project"]');
+  await page.click('[data-cmd="file-menu"]'); await page.getByText('Add sample desk tasks').click();
+  await page.getByRole('button', { name: 'Add samples' }).click(); await page.waitForTimeout(100);
   const cards = page.locator('.ps-card');
   assert.equal(await cards.count(), 2);
   // newest first: the invoice was put on the desk last

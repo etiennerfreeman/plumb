@@ -18,7 +18,7 @@ import { renderPlantBrowser } from './drawings/plantbrowser.js';
 import { renderComponentsPanel } from './compPanel.js';
 import { onLibrary } from './library.js';
 import { openEstimate } from './estimateUI.js';
-import { renderProject } from './studio/desk.js';
+import { renderProject, addSamplesToDesk } from './studio/desk.js';
 import { welcome, playIntro, openTutorial } from './onboarding.js';
 import { exportOBJ, exportSTL, exportGLB, exportPNG, deliver, native } from './io.js';
 
@@ -262,6 +262,7 @@ export class UI {
       { label: 'Export drawing as DXF…', disabled: app.mode !== 'drawings', run: () => exportDXF(this, app) },
       '-',
       { label: 'Load sample: backyard deck', run: () => this.setMode('model') || this.confirm('Load the sample?', 'This replaces the current model.', 'Load sample', () => this.loadSample()) },
+      ...(app.mode === 'project' ? [{ label: 'Add sample desk tasks', run: () => this.confirm('Add sample desk tasks?', 'Adds a concept approval and an hourly invoice to this project’s desk, plus the timesheet entries the invoice uses. For trying the desk with no AI connected; best on a sample or copy, not a real job.', 'Add samples', () => addSamplesToDesk(this)) }] : []),
     ]);
     else if (c === 'edit-menu' && app.mode === 'drawings') { const d = app.drawings; this.menu(r.left, r.bottom + 4, [
       { label: 'Undo', key: '⌘Z', disabled: !app.model.undoStack.length, run: () => app.undo() },

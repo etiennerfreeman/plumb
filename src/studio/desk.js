@@ -10,11 +10,8 @@ const STATUS_WORDS = { drafting: 'Drafting', 'waiting-for-etienne': 'Waiting on 
 const LOG_WORDS = { created: 'started it', note: 'added a note', gated: 'marked it for approval', ungated: 'removed the approval gate' };
 const logLine = (e) => (e.action === 'status' ? (e.to === 'waiting-for-etienne' ? 'put it on your desk' : e.to === 'approved' ? 'approved it' : e.to === 'revise' ? 'sent it back' : e.to === 'done' ? 'finished it' : `moved it to ${e.to}`) : LOG_WORDS[e.action] || e.action);
 
-export function devMode() { try { return localStorage.getItem('plumb-dev') === '1'; } catch (e) { return false; } }
-export function toggleDevMode(ui) {
-  const on = !devMode(); try { localStorage.setItem('plumb-dev', on ? '1' : '0'); } catch (e) { /* storage blocked */ }
-  ui.toast(on ? 'Developer mode on' : 'Developer mode off'); if (ui.app.mode === 'project') renderProject(ui);
-}
+// File › Add sample desk tasks (shown in the Project space): try the desk with no AI connected
+export function addSamplesToDesk(ui) { addSampleTasks(ui.app.model); ui.autosave(); renderProject(ui); ui.toast('Added a concept approval and an hourly invoice'); }
 
 // per-card UI state that survives re-renders (an open Revise field or note thread)
 const open = new Map(); // task id → 'revise' | 'talk'
@@ -34,7 +31,6 @@ export function renderProject(ui) {
       ${waiting.map((t) => card(app, t)).join('')}
     </section>
     ${others.length ? `<section class="ps-others" aria-labelledby="ps-oth-h"><h2 id="ps-oth-h">Other work on this project</h2>${others.map((t) => row(t)).join('')}</section>` : ''}
-    ${devMode() ? '<section class="ps-dev"><h2>Developer</h2><button class="ps-btn" id="ps-sample">Add sample desk tasks</button><span class="ps-hint">A concept approval and an hourly invoice, so the desk can be tried with no AI connected.</span></section>' : ''}
   </div>`;
   bind(ui, el);
 }
@@ -94,8 +90,6 @@ function bind(ui, el) {
   const app = ui.app; const m = app.model;
   const crew = el.querySelector('#ps-crew');
   if (crew) crew.onchange = () => { setCrew(m.settings, crew.checked); saved(ui); renderProject(ui); ui.toast(crew.checked ? 'AI crew on for this project' : 'AI crew off. All work stays on the project.'); };
-  const sample = el.querySelector('#ps-sample');
-  if (sample) sample.onclick = () => { addSampleTasks(m); saved(ui); renderProject(ui); ui.toast('Added a concept approval and an hourly invoice'); };
   el.querySelectorAll('textarea').forEach((ta) => { ta.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) ta.closest('.ps-inline')?.querySelector('.ps-btn.primary')?.click(); if (e.key === 'Escape') { open.delete(ta.closest('[data-task]').dataset.task); renderProject(ui); } }; });
   el.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => {
     const id = b.closest('[data-task]').dataset.task; const t = m.tasks.find((x) => x.id === id); if (!t) return;
