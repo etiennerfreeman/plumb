@@ -61,3 +61,19 @@ test('API errors come back as plain messages', async () => {
   const c = makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir, fetch: async () => { throw new Error('offline'); } });
   assert.match((await c.request({ model: 'claude-sonnet-5-5', messages: [{ role: 'user', content: 'hi' }] })).error, /Couldn’t reach Claude: offline/);
 });
+
+test('key checks: real formats pass, admin keys and fragments are refused with a reason', () => {
+  const b = () => makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir: tmp() });
+  assert.equal(b().setKey('sk-ant-api04-AbC.def~123_456-' + 'z'.repeat(60)).ok, true, 'a newer key format with other characters');
+  assert.equal(b().setKey('  ' + KEY + '\n').ok, true, 'pasted with spaces around it');
+  assert.match(b().setKey('sk-ant-admin01-' + 'x'.repeat(40)).error, /Admin key/);
+  assert.match(b().setKey('sk-ant-api03-abc').error, /incomplete/);
+  assert.match(b().setKey('sk-ant-api03-' + 'x'.repeat(20) + ' ' + 'y'.repeat(20)).error, /incomplete/);
+});
+
+test('if the Keychain refuses, saving says so instead of failing silently', () => {
+  const safe = { ...fakeSafe(), encryptString: () => { throw new Error('Keychain access denied'); } };
+  const dir = tmp(); const r = makeCrewBridge({ safeStorage: safe, fs, path, dir }).setKey(KEY);
+  assert.equal(r.ok, false); assert.match(r.error, /Keychain access denied[\s\S]*Allow/);
+  assert.equal(fs.existsSync(path.join(dir, 'crew-key.bin')), false);
+});

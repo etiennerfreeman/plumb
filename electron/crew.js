@@ -19,10 +19,17 @@ function makeCrewBridge({ safeStorage, fs, path, dir, fetch: doFetch = globalThi
     },
     setKey(key) {
       const k = String(key || '').trim();
-      if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k)) return { ok: false, error: 'That doesn’t look like a Claude API key (they start with “sk-ant-”).' };
-      if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'This Mac can’t encrypt the key right now, so it wasn’t saved.' };
-      fs.mkdirSync(dir, { recursive: true });
-      const tmp = file + '.tmp'; fs.writeFileSync(tmp, safeStorage.encryptString(k), { mode: 0o600 }); fs.renameSync(tmp, file);
+      if (!k.startsWith('sk-ant-')) return { ok: false, error: 'That doesn’t look like a Claude API key. Keys start with “sk-ant-”.' };
+      if (k.startsWith('sk-ant-admin')) return { ok: false, error: 'That’s an Admin key. The crew needs a regular API key from the API keys page.' };
+      if (k.length < 30 || /\s/.test(k)) return { ok: false, error: 'That key looks incomplete. Copy the whole key from the Claude Console and paste it again.' };
+      try {
+        if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'This Mac can’t encrypt the key right now, so it wasn’t saved.' };
+        const blob = safeStorage.encryptString(k);
+        fs.mkdirSync(dir, { recursive: true });
+        const tmp = file + '.tmp'; fs.writeFileSync(tmp, blob, { mode: 0o600 }); fs.renameSync(tmp, file);
+      } catch (e) {
+        return { ok: false, error: `The key couldn’t be stored securely: ${e.message}. If macOS asked about Keychain access, choose Allow and try again.` };
+      }
       return { ok: true };
     },
     clearKey() { try { fs.unlinkSync(file); } catch (e) { /* already gone */ } return { ok: true }; },

@@ -60,6 +60,10 @@ test('ask the Site Analyst for a site brief, send it back, approve it', async ()
 
   // Crew settings opens; with the crew off, nobody can be asked
   await page.click('#ps-crew-settings'); assert.match(await page.textContent('.modal'), /Most one job may spend/);
+  // a message shown while a window is open is on top of it, not hidden behind it
+  await page.evaluate(() => plumb.ui.toast('Visible over windows'));
+  const onTop = await page.evaluate(() => { const t = [...document.querySelectorAll('.toast')].find((x) => x.textContent.includes('Visible over windows')); t.parentElement.style.pointerEvents = 'auto'; t.style.pointerEvents = 'auto'; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t.contains(hit); });
+  assert.equal(onTop, true);
   await page.selectOption('#cs-model', 'claude-haiku-5-5'); await page.click('.modal [data-x]');
   assert.match(await page.textContent('.ps-ask'), /Haiku 5\.5/);
   await page.click('.ps-crew'); await page.waitForTimeout(100);

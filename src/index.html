@@ -173,7 +173,7 @@ input[type="color"] { width: 28px; height: 28px; border: 1px solid var(--line-2)
 .menu button:disabled { color: var(--faint); cursor: default; background: none; }
 .menu kbd, .help kbd { font: 11px var(--font-mono); color: var(--muted); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
-.toasts { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); display: grid; gap: 6px; z-index: 60; pointer-events: none; justify-items: center; }
+.toasts { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); display: grid; gap: 6px; z-index: 80; /* above open windows (.modal-back is 70), so messages are never hidden */ pointer-events: none; justify-items: center; }
 .toast { background: var(--ink); color: var(--panel); padding: 6px 12px; border-radius: 6px; font-size: 12px; box-shadow: var(--shadow); max-width: min(90vw, 520px); }
 .modal-back { position: fixed; inset: 0; background: rgba(15, 18, 16, 0.35); display: grid; place-items: center; z-index: 70; padding: 16px; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); width: min(560px, 100%); max-height: 86vh; overflow: auto; padding: 18px 20px; display: grid; gap: 12px; }
@@ -458,6 +458,9 @@ body.mode-project .model-only, body:not(.mode-project) .project-only, body.mode-
 .ps-modal .field label { font-weight: 600; }
 .ps-modal .field input, .ps-modal .field select { font: inherit; padding: 6px 8px; }
 .ps-modal .ps-hint { color: var(--muted, #666); margin: 0; }
+.ps-modal .cs-msg { margin: 0; min-height: 1.4em; }
+.ps-modal .cs-msg.bad { color: var(--danger); }
+.ps-modal .cs-msg.good { color: var(--accent, inherit); font-weight: 600; }
 
 .ps-table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-variant-numeric: tabular-nums; }
 .ps-table th, .ps-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }

@@ -88,7 +88,8 @@ function crewSettings(ui) {
     : `<div class="field"><label for="cs-key">Claude API key</label>
        <p class="ps-hint">${keyStatus?.set ? 'A key is saved, encrypted on this Mac (macOS Keychain). Plumb never shows it again.' : 'Create a key in your Claude Console account (API keys), then paste it here. It’s stored encrypted on this Mac (macOS Keychain) and never shown again.'}</p>
        <input type="password" id="cs-key" autocomplete="off" spellcheck="false" placeholder="${keyStatus?.set ? 'Paste a new key to replace it' : 'sk-ant-…'}">
-       <div class="row"><button class="btn primary" id="cs-save">Save key</button>${keyStatus?.set ? '<button class="btn" id="cs-clear">Remove key</button>' : ''}</div></div>`;
+       <div class="row"><button class="btn primary" id="cs-save">Save key</button>${keyStatus?.set ? '<button class="btn" id="cs-clear">Remove key</button>' : ''}</div>
+       <p class="cs-msg" id="cs-msg" role="status" aria-live="polite"></p></div>`;
   ui.modal(`<div class="ps-modal"><h2>Crew settings</h2>${keyPart}
     <div class="field"><label for="cs-model">Model</label><select id="cs-model">${Object.entries(MODELS).map(([id, mm]) => `<option value="${id}" ${id === p.model ? 'selected' : ''}>${esc(mm.name)} · $${mm.input} in / $${mm.output} out per million tokens · ${esc(mm.note)}</option>`).join('')}</select></div>
     <div class="field"><label for="cs-cap">Most one job may spend before it pauses (USD)</label><input type="number" id="cs-cap" min="0.1" max="50" step="0.5" value="${p.cap}"></div>
@@ -100,13 +101,29 @@ function crewSettings(ui) {
     mm.querySelector('#cs-cap').onchange = () => { const cap = Number(mm.querySelector('#cs-cap').value); if (cap > 0) setCrewPrefs({ cap }); };
     mm.querySelectorAll('input').forEach((i) => i.addEventListener('keydown', (e) => e.stopPropagation()));
     const save = mm.querySelector('#cs-save');
+    // results show in the window itself, so a failure can never be silent
+    const msg = (text, kind) => { const el = mm.querySelector('#cs-msg'); if (el) { el.textContent = text; el.className = `cs-msg ${kind || ''}`; } };
+    const keyField = mm.querySelector('#cs-key');
+    if (keyField) keyField.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } });
     if (save) save.onclick = async () => {
-      const r = await native.crew.setKey(mm.querySelector('#cs-key').value); mm.querySelector('#cs-key').value = '';
-      if (!r.ok) { ui.toast(r.error, 6000); return; }
-      ui.toast('API key saved'); close(); keyStatus = undefined; await refreshKeyStatus(ui); crewSettings(ui);
+      const key = keyField.value.trim();
+      if (!key) { msg('Paste your API key first.', 'bad'); keyField.focus(); return; }
+      save.disabled = true; msg('Saving…');
+      let r;
+      try { r = await native.crew.setKey(key); } catch (err) { r = { ok: false, error: `Plumb couldn’t save the key: ${err?.message || err}` }; }
+      save.disabled = false;
+      if (!r?.ok) { msg(r?.error || 'Plumb couldn’t save the key.', 'bad'); return; }
+      keyField.value = '';
+      keyStatus = undefined; await refreshKeyStatus(ui);
+      if (!keyStatus?.set) { msg('The key was saved but Plumb can’t read it back. Try again, and tell Claude if this keeps happening.', 'bad'); return; }
+      msg('Key saved. The crew is ready.', 'good'); ui.toast('API key saved');
+      const head = mm.querySelector('.field .ps-hint'); if (head) head.textContent = 'A key is saved, encrypted on this Mac (macOS Keychain). Plumb never shows it again.';
     };
     const clear = mm.querySelector('#cs-clear');
-    if (clear) clear.onclick = async () => { await native.crew.clearKey(); ui.toast('API key removed'); close(); keyStatus = undefined; await refreshKeyStatus(ui); };
+    if (clear) clear.onclick = async () => {
+      try { await native.crew.clearKey(); } catch (err) { msg(`Plumb couldn’t remove the key: ${err?.message || err}`, 'bad'); return; }
+      ui.toast('API key removed'); close(); keyStatus = undefined; await refreshKeyStatus(ui);
+    };
     (mm.querySelector('#cs-key') || mm.querySelector('#cs-model')).focus();
   });
 }

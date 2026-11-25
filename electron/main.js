@@ -133,10 +133,12 @@ ipcMain.handle('paths', async () => ({ root: ROOT, ...DIRS }));
 // ---- the AI crew: the API key stays here, encrypted; the page only sends requests ----
 let crew = null;
 const crewBridge = () => crew || (crew = makeCrewBridge({ safeStorage, fs, path, dir: SETTINGS }));
-ipcMain.handle('crewStatus', async () => crewBridge().status());
-ipcMain.handle('crewSetKey', async (e, key) => crewBridge().setKey(key));
-ipcMain.handle('crewClearKey', async () => crewBridge().clearKey());
-ipcMain.handle('crewRequest', async (e, body) => crewBridge().request(body));
+// every handler answers with { ok: false, error } instead of throwing, so the page can always say what went wrong
+const safely = (fn) => async (...a) => { try { return await fn(...a); } catch (err) { return { ok: false, status: 0, error: `Plumb hit an error: ${err.message}` }; } };
+ipcMain.handle('crewStatus', safely(async () => crewBridge().status()));
+ipcMain.handle('crewSetKey', safely(async (e, key) => crewBridge().setKey(key)));
+ipcMain.handle('crewClearKey', safely(async () => crewBridge().clearKey()));
+ipcMain.handle('crewRequest', safely(async (e, body) => crewBridge().request(body)));
 
 // ---- menus ----
 function menu() {
