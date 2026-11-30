@@ -1,0 +1,97 @@
+# Plumb engineering notes
+
+Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Foundations").
+
+## Source and history
+- **GitHub is the source of truth** (set up 2026-11-30): private repository `github.com/etiennerfreeman/plumb`, branch `main`, full history. Every developer session starts from it and pushes back to it.
+- Developer work happens in Claude Code sessions (the </> side of the Claude app) with `etiennerfreeman/plumb` attached; those can commit and push. Cowork tasks can't attach a repository, so a Cowork session must not deploy a build it didn't first get from GitHub.
+- Before deploying to the Mac: pull, build, test, commit, push, then deploy. Never deploy a build from an older copy.
+- Mac copies: `~/Applications/Plumb/Source/plumb-repo` is a clone of the GitHub repository (GitHub Desktop, signed in as etiennerfreeman; it may list it under an old name). `~/Applications/Plumb/Source/plumb.bundle` stays as an offline backup of the full history.
+- Commit authorship is still open: earlier commits are under Etienne Freeman or Claude. Decide once, for both developers, whether future commits use Claude's identity.
+- Layout: `src/` (app), `src/studio/` (the Studio: tasks, invoices, desk card, crew), `electron/` (Mac shell: main.js, preload.js, crew.js), `build.mjs`, `test/unit`, `test/e2e`, `test/legacy` (old one-off scripts, not run).
+
+## Build, test, deploy
+- `npm run build` builds `dist/plumb.html` (web artifact), `dist/app/plumb.html` (Mac app) and `test/index.html`.
+- `npm test` builds, then runs every unit and browser test (about 20 minutes; browser tests use headless Chromium with software WebGL). Run it in the background rather than with a short timeout, and don't run other browser tests alongside it.
+- `npm run test:unit` runs the fast Node tests only (a few seconds).
+- Rule: after every change, commit and run the suite. Report any failure before moving on.
+- Deploy to the Mac app: copy `dist/app/plumb.html` to `~/Applications/Plumb/app/plumb.html`. The app reloads itself.
+- Changes to `electron/` (main.js, preload.js, crew.js) must be copied into `Plumb.app/Contents/Resources/app/`, then the app quit and reopened. Plumb.app runs Electron 33.
+- Web artifact: https://claude.ai/artifact/BGPA3zgtCsv9Ym4GEjjLRA
+
+## Project file format
+- Project files carry `format` (currently 3). `src/fileformat.js` holds `FORMAT`, `MIGRATIONS[n]` (n to n+1) and `upgradeProject`.
+- Format 3 (2026-11-19) added `tasks`, `invoices` and `timesheet` to every project; older projects get empty lists.
+- Older files are upgraded on open, and the app says so. Files from a newer Plumb are refused, never half-opened.
+- To change the format: bump FORMAT, add a migration, add a test in `test/unit/fileformat.test.mjs`.
+- The Components library (`Library/components.json`) has its own `format` and `seedVer`.
+
+## Backups (Mac app)
+- `~/Applications/Plumb/Backups/<project>/`. Every save keeps the version it replaces; unsaved work is snapshotted every 10 minutes.
+- Each project keeps its 20 newest backups plus one per day for 30 days. File > Show Backups opens the folder.
+- The web version has no backups; it keeps one autosave copy in browser storage only.
+
+## Undisclosed Society HQ (decided 2026-11-27)
+Decided by the Founder, with feedback from the CDO. Details and reasons are in `claude/company-charter.md`. Board: https://claude.ai/artifact/Tu4zHx9a3pNBZ3Uj29Jsya
+
+The app is now Undisclosed Society's HQ, and Plumb is one app inside it.
+- **Structure: company → project rooms → documents → apps.** The app opens onto the Studio floor. Each project is a room holding its documents. Opening a drawing, model or sheet launches Plumb (Drawings / Models / Sheets). Closing Plumb returns you to the room. The Project space stops being a tab inside Plumb; its contents (desk card, timesheet, invoices, estimate) move into the project room.
+- **One company, one user for now.** Built for Undisclosed Society with Etienne as the only user. Store the company and its members (each marked `human` or `ai`) as data, so cofounders and other companies can come later without a rebuild. Don't build accounts or multiplayer yet.
+- **Projects are just projects.** There are no divisions; Etienne's two live hourly jobs get rooms like everything else.
+- **Store the floor as plan geometry that doesn't depend on the camera angle** (rooms as polygons in plan units, crew and objects as positions), so a later 3D view with an ink-outline shader and a tilted camera can render the same data without redrawing.
+- **Map, not maze.** One click goes anywhere, and a command bar is always available. The floor never slows down a task you could do from a menu.
+- **The company crew lives on the floor:** COO, CDO, Design Director, the two UI/UX Designers and the two Software Developers, running as Claude on Etienne's API key (stage 2's Keychain key and transport). Company data (crew briefs, threads, decisions) lives in `~/Applications/Plumb/Studio/`, not in any project.
+
+### Floor layout and look (settled 2026-11-27, after three design rounds)
+- **One linear hallway.** Crew rooms (Operations, Design, Founder's Office) sit along one side of the hall, and project rooms along the other. A new project adds a room and extends the hall. The layout is generated from the ordered list of rooms, never drawn by hand. Finished or paused projects move to an Archive room at the end of the hall (a drawer of folders opened from a list).
+- **Five layers, bottom to top:** (1) ground, generated (floorboards, tile, stipple); (2) walls and doors, drawn from the room polygons; (3) objects, library pieces placed on the plan; (4) light and shadow, a live layer computed from each room's state; (5) UI: labels, pills, the command bar. It's crisp and never part of the art.
+- **Line treatment:** wobbly ink with varying weight and hatching (round 2, treatment 2).
+- **Level of detail:** at floor zoom, draw the simplified set (no desk clutter, grain or nails, flat rugs with borders, coarser stipple, heavier and calmer lines). Full detail appears only when zoomed into a room.
+- **Light is the state signal.** Idle: dark and cold. Crew working: a small, dim, cool pool, always quieter than amber. Waiting on Etienne: a saturated ochre pool with soft falloff around the desk lamp, as in round 2 (not the wall-to-wall wash from round 3). Light and shadows are clipped to the room polygon, except where they spill through a window or an open door. Shadows fall away from the light source.
+- **Labels never collide.** At floor zoom, each room shows one line (its current thread) and its crew tokens. Individual labels appear on hover, while a member is speaking, or when zoomed into the room. Labels stack or collapse into "+N", and never overlap.
+- **Crew tokens:** no drawn people. Each role gets a distinct glyph, and avoid initials that collide ("US" also means Undisclosed Society, and "US" and "UP" look alike). Show short names when zoomed in.
+- **Top bar:** company name, a command bar (Command-K: "Go to a room, document or crew member, or ask"), Threads, and Pause floor. A small legend: Waiting on you / Crew at work / Idle.
+
+Changes to the Nov 19 decisions below:
+- **#1 (the Studio stores nothing):** still holds for project work: tasks, drafts and approvals stay on their project. The company crew's threads and decisions are company data and live in the Studio folder. The floor itself still only displays.
+- **#4 (floor last):** reversed. The floor prototype comes now (company decision log, 2026-11-25).
+- **#5 (home screen):** the app always opens onto the Studio. Plumb is reached from a project room.
+- **The Stage 3 plan** below is replaced by the plan in this section. Its rooms (Survey Room, Books, etc.) were for the in-app landscape crew, whose place on the floor is still an open question.
+
+## The Studio and the AI crew (decided 2026-11-19)
+Agreed by Etienne with the COO, Design Director and UI/UX Designer chats. Operating model board: https://claude.ai/artifact/GUcRF56djsUhKY9LTXPJwg. Read the "Undisclosed Society HQ" section above first; it changes #1, #4 and #5.
+
+1. **The Studio is a view over projects, not a separate business mode.** It stores nothing. Every folder on the floor is a project, and clicking it opens that project (not a Studio screen). Agent tasks, drafts and approvals are saved on their project, so turning the crew off loses nothing.
+2. **Invoices trace line items back to the model.** Each invoice line shows where it came from (e.g. "Flagstone patio, 400 sq ft → Models") and clicks straight through to the geometry.
+3. **Hourly first.** Etienne's live jobs are billed hourly. The next build is hourly time tracking and invoicing; design-build deposits and progress payments stay in phase 4. Mockups and examples must show hourly invoices, not deposits.
+   - Etienne's time: a quiet timer on his token in the office, glowing while it runs. It starts automatically when he opens a desk card or works in a project's model, and suggests a stop after idle time.
+   - Crew cost: agent API usage is not billable, but it is recorded per job as a cost next to his hours, so estimate-vs-actual shows real margin.
+4. **Build order: the desk card first, the floor last.** Build the approval desk card (Approve, Revise, Talk it through) now, as a plain inbox inside the Project space. The top-down Studio floor goes on top only after jobs are actually moving through the pipeline.
+5. **Home screen.** With the crew turned on, Plumb opens to the Studio. Without a crew (solo user), it opens to the project list. A setting lets the user override this.
+6. **Approval gates.** Agents draft freely, but anything that reaches a client or moves money waits for Etienne's approval: chosen and redlined concepts, the client presentation send, pricing, and invoices.
+
+### Stage 1, built 2026-11-19: the workflow and the desk card
+- `src/studio/tasks.js` is the whole workflow, with no UI. Every change to a task goes through it (`createTask`, `moveTask`, `approve`, `revise`, `addNote`, `setGated`, `writeDraft`, `recordCost`, `logRun`), whoever is acting: Etienne at the desk or a crew member.
+- Statuses: drafting → waiting-for-etienne → approved | revise → done (revise goes back to drafting or straight back to waiting). Only `etienne` can move a task out of waiting-for-etienne.
+- Gated = marked gated, or kind is concept-send / presentation / pricing / invoice, or linked to an invoice. A gated task can only finish after an approval by Etienne from waiting-for-etienne; `test/unit/studio.test.mjs` walks every allowed sequence of moves to prove it. The gate can never be removed from client or money work.
+- Undo/redo in the model never changes tasks, invoices or the timesheet (a desk decision is not a model edit).
+- The crew switch (`settings.crew`, per project for now) never touches task data; the desk keeps showing everything.
+- `src/studio/invoices.js`: invoice lines carry a `source` (model + group name, drawing, sheet, or timesheet entries). `src/studio/desk.js`: the Project space.
+- Sample desk tasks: File › Add sample desk tasks (shown only in the Project space; asks first). The Option-Command-D shortcut was dropped because macOS uses it for the Dock.
+
+### Stage 2, built 2026-11-23: the Site Analyst on the user's own Claude API key
+Etienne's choices: first job is a site brief (not survey tracing); Sonnet 5.5 by default; $2 cap per job.
+- **The key.** Crew settings in the Project space. `electron/crew.js` encrypts the key with Electron `safeStorage` (macOS Keychain) into `~/Applications/Plumb/Settings/crew-key.bin`. The page can only ask whether a key is set, save or remove one, and send a Messages API request (`plumbNative.crew.request`); the shell adds the key and sends it to `https://api.anthropic.com/v1/messages` only, passing through model, max_tokens (≤16000), system, messages and tools. The key is never returned to the page. The web version has no crew.
+- **Change from the plan:** the job loop runs in the page (`src/studio/crew.js` `runJob`), not in the main process. The main process only adds the key. This keeps every crew action inside the same `tasks.js` functions on the open project, and lets the loop be tested in the browser with a stand-in for Claude (`window.__plumbCrewTransport`).
+- **Crew actions.** A crew member acts only through the tool handlers it is given, and those only call `tasks.js`. The Site Analyst has one tool, `submit_site_brief` (brief, gaps, questions), which writes the draft and moves the task to waiting-for-etienne. Unknown or refused tool calls go back to Claude as errors. Drafts can only change while a task is with the crew (drafting or revise), and only by its assignee.
+- **Site brief.** `src/studio/siteAnalyst.js` `siteContext()` sends plain data: location, zone, true north, sun positions at solstices and equinoxes, each drawing's layers, entity counts, extent, text notes, plants and image underlays (sizes only, no image data), and model names with the active model's groups. Not gated, but it goes on the desk. Revise re-runs it automatically with the previous brief, Etienne's revise notes and his task notes.
+- **Cost per job, not billed.** `src/studio/pricing.js` (checked 2026-11-23, USD per million tokens): Sonnet 5.5 $2 / $10, Opus 5.5 $4 / $20, Haiku 5.5 $0.10 / $0.50 (prompts over 100K tokens $0.50 / $2.50). Each call's usage is recorded on the task (`task.cost`), every run is logged with its total and outcome (finished, paused, failed, stopped), and the Project space shows the project total, labelled "not billed". A job pauses once it reaches the cap and says so on the task; "Run the Site Analyst again" continues.
+- **Settings.** Model and cap are per Mac (`localStorage` `plumb-crew`); the key is per Mac (Settings folder).
+- **Not done yet:** survey tracing from an image (needs vision and PDF survey import); a real chat in Talk it through; Etienne's timesheet and timer; the other crew members. If a project is closed while a job runs, the result is dropped and the user is told to run it again.
+
+### Stage 3 plan (superseded 2026-11-27, see "Undisclosed Society HQ" above): the top-down floor, drawn only from task state
+- A new Studio space draws the office (Survey Room, Design Studio, Books, Front Desk, Atrium, Your Office) from the UI/UX designer's office floor mockup. It stores nothing of its own.
+- Each project with open work is a folder. A folder sits in the room of its newest open task (`task.room`); a task waiting for Etienne puts the folder on his desk, glowing amber. A crew member is drawn in their room with a one-line label from their current task's title.
+- Clicking a folder opens its project (the Project space), never a Studio screen. Clicking a crew member shows their task and its history.
+- Since the floor only reads tasks, it can be turned off or replaced at any time and the desk card keeps working.
+- Needs first: a project list across files (the floor shows many projects at once), and the home-screen setting (decision 5).
