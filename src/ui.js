@@ -21,6 +21,7 @@ import { openEstimate } from './estimateUI.js';
 import { renderProject, addSamplesToDesk } from './studio/desk.js';
 import { welcome, playIntro, openTutorial } from './onboarding.js';
 import { openCrew } from './studio/crewRoomUI.js';
+import { dropImages, isImage } from './imagedrop.js';
 import { exportOBJ, exportSTL, exportGLB, exportPNG, deliver, native } from './io.js';
 
 const ic = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -70,13 +71,16 @@ export class UI {
     const app = this.app;
     $('tools').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) app.setTool(b.dataset.tool); });
     { const dn = $('doc-name'); dn.title = 'Click to rename this project'; dn.addEventListener('click', () => this.startRename()); }
-    document.querySelector('.top').addEventListener('click', (e) => {
+    document.querySelectorAll('.top, .menubar').forEach((bar) => bar.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.mode) { this.setMode(b.dataset.mode); return; }
       if (b.dataset.view) app.view.setView(b.dataset.view);
       if (b.dataset.proj) { app.view.setProjection(b.dataset.proj === 'ortho'); this.refresh(); }
       if (b.dataset.cmd) this.cmd(b.dataset.cmd, b);
-    });
+    }));
+    // the side panels, folded away or not, as they were last time (the same in every space)
+    this.panels = (() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('plumb-panels') || '{}') }; } catch (e) { return { left: true, right: true }; } })();
+    this.showPanels();
     document.querySelector('.view-corner').addEventListener('click', (e) => { const b = e.target.closest('[data-cmd]'); if (b) this.cmd(b.dataset.cmd, b); });
     $('ctx-close').addEventListener('click', () => (app.dwEdit ? app.exitDrawing() : app.exitContext()));
     const vi = $('vcb-input');
@@ -85,11 +89,17 @@ export class UI {
     $('file-open').addEventListener('change', (e) => this.readFile(e.target.files[0]));
     $('file-tex').addEventListener('change', (e) => this.readTexture(e.target.files[0]));
     document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu')) this.closeMenus(); });
-    if (window.innerWidth < 760) $('tray').hidden = true;
+    if (window.innerWidth < 760) { this.panels.right = false; this.showPanels(); } // small screens start with the panel folded
     this.toolChanged('select');
     // drop a DWG or DXF anywhere to import it
     window.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) e.preventDefault(); });
-    window.addEventListener('drop', (e) => { const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return; e.preventDefault(); const f = fs.find((x) => /\.(dwg|dxf)$/i.test(x.name)); if (f) importCADFile(this, app, f); else this.toast('Drop a .dwg or .dxf file to import it.'); });
+    window.addEventListener('drop', (e) => {
+      const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return; e.preventDefault();
+      if (app.viewer) return;
+      const f = fs.find((x) => /\.(dwg|dxf)$/i.test(x.name)); if (f) { importCADFile(this, app, f); return; }
+      if (fs.some(isImage)) { if (app.mode === 'project') { this.toast('Open Drawings, Models or Sheets, then drop the image there.'); return; } dropImages(this, app, fs, e); return; }
+      this.toast('Drop an image, or a .dwg or .dxf file, to bring it in.');
+    });
     onLibrary(() => { this._libVer = (this._libVer || 0) + 1; this.renderModelPlants(); if (app.mode === 'drawings') app.drawings?.panelPlants?.(); });
     this.refresh();
   }
@@ -252,7 +262,8 @@ export class UI {
     else if (c === 'view-to-drawing') this.viewToDrawing();
     else if (c === 'send-to') sendMenu(this, app, r.left, r.bottom + 4);
     else if (c === 'help') this.help(true);
-    else if (c === 'tray') { const t = $(app.mode === 'sheets' ? 'sheet-tray' : app.mode === 'drawings' ? 'draw-tray' : 'tray'); t.hidden = !t.hidden; }
+    else if (c === 'tray' || c === 'right-panel') this.togglePanel('right');
+    else if (c === 'left-panel') this.togglePanel('left');
     else if (c === 'file-menu') this.menu(r.left, r.bottom + 4, [
       { label: 'New', run: () => this.setMode('model') || this.confirm('Start a new project?', 'The current project will be cleared. Save it first if you want to keep it.', 'Start new', () => { app.newModel(); app.filePath = null; this.syncNative(); }) },
       { label: 'Open…', key: '⌘O', run: () => this.open() },
@@ -347,6 +358,8 @@ export class UI {
       m.querySelector('[data-x]').onclick = close; m.querySelector('[data-ok]').onclick = go;
     });
   }
+  togglePanel(side, on = !this.panels[side]) { this.panels[side] = on; try { localStorage.setItem('plumb-panels', JSON.stringify(this.panels)); } catch (e) { /* storage blocked */ } this.showPanels(); }
+  showPanels() { document.body.classList.toggle('hide-left', !this.panels.left); document.body.classList.toggle('hide-right', !this.panels.right); }
   help(show) {
     if (this.app.viewer) { this.app.viewerHelp?.(); return; }
     const top = `<div class="help-actions"><button class="btn" data-h="video">▶ Intro video</button><button class="btn" data-h="tutorial">Tutorial project &amp; tour</button><button class="btn" data-h="welcome">Welcome screen</button></div>`;

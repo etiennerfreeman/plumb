@@ -173,3 +173,16 @@ test('a reply that hangs can be stopped or times out, your messages never wait b
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Settings opens on top of the Crew window and its changes apply', async () => {
+  const { page } = await app.open();
+  await page.click('[data-cmd="crew"]'); await page.click('#crew-settings');
+  await page.waitForSelector('.crew-settings');
+  // it's the topmost thing where it sits, so it can be clicked
+  const top = await page.evaluate(() => { const b = document.querySelector('#cr-day').getBoundingClientRect(); const el = document.elementFromPoint(b.x + 5, b.y + 5); return el && el.id; });
+  assert.equal(top, 'cr-day');
+  await page.fill('#cr-day', '7'); await page.fill('#cr-own', '1.5'); await page.click('.crew-settings [data-x]');
+  assert.deepEqual(await page.evaluate(() => [plumb.crewRoom.settings.dayCap, plumb.crewRoom.settings.crewCap]), [7, 1.5]);
+  assert.match(await page.textContent('.crew-budget'), /of \$7\.00.*of \$1\.50/s);
+  await page.close();
+});

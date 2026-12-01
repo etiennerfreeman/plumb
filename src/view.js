@@ -448,7 +448,7 @@ export class View {
     const ctxPath = app.ctxPath || [];
     const ctxKey = ctxPath.join('/');
     const inCtx = (path) => path.length >= ctxPath.length && path.slice(0, ctxPath.length).join('/') === ctxKey;
-    for (const o of [...this.drawingsG.children]) { o.geometry?.dispose(); if (o.element) o.element.remove(); this.drawingsG.remove(o); }
+    for (const o of [...this.drawingsG.children]) { o.geometry?.dispose(); if (o.userData.ownMat) o.material.dispose(); if (o.element) o.element.remove(); this.drawingsG.remove(o); }
     const dwKey = app.dwEdit ? app.dwEdit.path.join('/') : null;
     const addDef = (def, world, path, parentObj, instMat, hidden, inst = null, shd = { cast: true, recv: true }) => {
       if (inst) shd = { cast: shd.cast && inst.castShadow !== false, recv: shd.recv && inst.receiveShadow !== false };
@@ -519,7 +519,12 @@ export class View {
     }
     for (const t of L.texts) labels.push({ p: new V3(t.p.x, t.p.y, 0), text: t.text, rot: t.rot || 0 });
     for (const pl of L.plants) verts.push(new V3(pl.p.x, pl.p.y, 0));
-    const g = { groups: [...byPen.values()], edges, verts, labels, plants: L.plants };
+    // images (a dropped photo, an aerial): their outline can be picked and snapped to, like line work
+    for (const im of L.images || []) {
+      const c = Math.cos(im.rot || 0), s2 = Math.sin(im.rot || 0); const q = [[0, 0], [im.w, 0], [im.w, im.h], [0, im.h]].map(([x, y]) => new V3(im.p.x + x * c - y * s2, im.p.y + x * s2 + y * c, 0));
+      q.forEach((a, i) => { edges.push({ a, b: q[(i + 1) % 4], tess: false }); verts.push(a.clone()); });
+    }
+    const g = { groups: [...byPen.values()], edges, verts, labels, plants: L.plants, images: L.images || [] };
     if (this.dwCache.size > 60) this.dwCache.clear();
     this.dwCache.set(key, g); return g;
   }
@@ -539,6 +544,7 @@ export class View {
       for (let i = 0; i < gr.pos.length; i += 3) { v.set(gr.pos[i], gr.pos[i + 1], gr.pos[i + 2]).applyMatrix4(world); pos[i] = v.x; pos[i + 1] = v.y; pos[i + 2] = v.z; }
       this.addLines(pos, null, (RANK[gr.pen] || 1.4) * this.opts.edgeWidth * (gr.anno ? 0.8 : 1), Math.max(0.05, op * (gr.anno ? 0.75 : 1)), '#2b4a6b', this.drawingsG);
     }
+    if (!marker) for (const im of g.images) this.addImagePlane(im, world, op);
     g.edges.forEach((e, i) => this.worldEdges.push({ node, key: 'dw' + i, A: e.a.clone().applyMatrix4(world), B: e.b.clone().applyMatrix4(world), soft: false, faces: [], loose: true, drawing: true, tess: e.tess }));
     g.verts.forEach((p, i) => this.worldVerts.push({ node, vid: 'dv' + i, p: p.clone().applyMatrix4(world) }));
     if (g.plants.length && inst?.plants3d !== false && !faded) this.addPlants(g.plants, world, sh);
@@ -548,6 +554,22 @@ export class View {
       const el = document.createElement('div'); el.className = 'dw-label'; el.textContent = l.text; el.style.opacity = op;
       const o = new CSS2DObject(el); o.position.copy(l.p).applyMatrix4(world); this.drawingsG.add(o);
     }
+  }
+
+  // an image in a placed drawing: a flat picture lying in the drawing's plane, just above it
+  addImagePlane(im, world, op) {
+    this.imgTex ||= new Map();
+    let tex = this.imgTex.get(im.src);
+    if (!tex) {
+      if (this.imgTex.size > 40) { for (const t of this.imgTex.values()) t.dispose(); this.imgTex.clear(); }
+      tex = new THREE.TextureLoader().load(im.src, () => this.invalidate()); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; this.imgTex.set(im.src, tex);
+    }
+    const geo = new THREE.PlaneGeometry(im.w, im.h); geo.translate(im.w / 2, im.h / 2, 0);
+    const o = op * (im.op ?? 1);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, transparent: o < 1, opacity: o, depthWrite: o >= 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.renderOrder = -5; m.userData.ownMat = true;
+    m.matrix.copy(world).multiply(new THREE.Matrix4().makeTranslation(im.p.x, im.p.y, 0.02)).multiply(new THREE.Matrix4().makeRotationZ(im.rot || 0));
+    this.drawingsG.add(m);
   }
 
   addMarkerPlane(dw, inst, world, op, sh) {

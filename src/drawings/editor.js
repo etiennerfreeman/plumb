@@ -51,7 +51,6 @@ export class Drawings {
     this.canvas = $('draw-canvas'); this.g = this.canvas.getContext('2d'); this.area = $('draw-area');
     this.input = $('cmd-input');
     this.buildToolbar(); this.bind();
-    if (window.innerWidth < 760) $('draw-tray').hidden = true;
     new ResizeObserver(() => { if (this.app.mode === 'drawings') this.resize(); }).observe(this.area);
   }
   get model() { return this.app.model; }

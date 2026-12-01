@@ -31,6 +31,16 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
 - Each project keeps its 20 newest backups plus one per day for 30 days. File > Show Backups opens the folder.
 - The web version has no backups; it keeps one autosave copy in browser storage only.
 
+## Window layout and dropped images (built 2026-12-01, v86)
+- The menu bar (logo, "Plumb", file name, File, Edit) sits on its own row above the space bar (Drawings, Models, Sheets, Project). It is grid area `menu`; ui.js handles clicks on `.top, .menubar`.
+- Both side panels fold away completely: the buttons at the two ends of the space bar (`left-panel`, `tray`) set `body.hide-left` and `body.hide-right`. The choice is saved in localStorage `plumb-panels` and applies in every space. On screens narrower than 760 px the right panel starts folded.
+- Images dragged in from the computer (src/imagedrop.js) are downscaled to 2400 px on the long side and stored as PNG only when they have transparency, otherwise as JPEG.
+  - Drawings: an image entity on the active sheet.
+  - Sheets: an image item.
+  - Models: a new drawing named "Image: <file>", placed flat on the ground at z 0.05. The model view draws drawing images as textured planes (view.addImagePlane), and their outlines can be picked and snapped to.
+  - Each image arrives about 420 px wide on screen and drops centred where it landed. The user sets its true size with SCALE Reference.
+  - Dropping is ignored in the share viewer. DWG and DXF drops still import as before.
+
 ## Undisclosed Society HQ (decided 2026-11-27)
 Decided by the Founder, with feedback from the CDO. Details and reasons are in `claude/company-charter.md`. Board: https://claude.ai/artifact/Tu4zHx9a3pNBZ3Uj29Jsya
 

@@ -58,7 +58,6 @@ export class Sheets {
     this.proj = new Projector(app);
     this.root = $('sheets'); this.scroll = $('sheet-scroll'); this.stage = $('sheet-stage'); this.strip = $('pages-strip');
     this.buildTools(); this.bind();
-    if (window.innerWidth < 760) $('sheet-tray').hidden = true;
   }
   get model() { return this.app.model; }
   get doc() { return this.model.doc; }
