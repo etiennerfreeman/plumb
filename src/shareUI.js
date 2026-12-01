@@ -47,7 +47,8 @@ export class Sharing {
     this.render();
   }
   render() {
-    this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (c) => this.focusComment(c), onContext: (c, e) => this.noteMenu(c, e) });
+    // the highlighted comment stays highlighted when the list refreshes (a poll or a new comment)
+    this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (c) => this.focusComment(c), onContext: (c, e) => this.noteMenu(c, e), active: this.comments.some((c) => c.id === this.active) ? this.active : null });
     const n = this.openCount(); const badge = $('share-badge'); if (badge) { badge.textContent = n; badge.hidden = !n; }
     renderCommentsPanel(this, false);
   }
@@ -56,7 +57,7 @@ export class Sharing {
     const n = this.comments.indexOf(c) + 1;
     this.notices.push({ title: `${c.author || 'Someone'} commented (#${n})`, body: c.body, action: { label: 'Show in model', run: () => { this.showComments = true; flyToComment(this.app, this.ui, c); this.focusComment(c); } } });
   }
-  focusComment(c) { this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (x) => this.focusComment(x), onContext: (x, e) => this.noteMenu(x, e), active: c.id }); }
+  focusComment(c) { this.active = c.id; this.app.view.setComments(this.showComments ? this.comments : [], { onClick: (x) => this.focusComment(x), onContext: (x, e) => this.noteMenu(x, e), active: c.id }); }
   noteMenu(c, e) { this.ui.menu(e.clientX, e.clientY, [{ label: c.resolved ? 'Reopen comment' : 'Resolve comment', run: () => this.resolve(c) }, { label: 'Delete comment', run: () => this.remove(c) }]); }
   async resolve(c) { const s = this.current(); const b = this.backend(); try { await b.resolve(s.id, editKeyFor(s.id), c.id, !c.resolved); this.room?.send('comment', {}); } catch (e) { this.ui.toast(e.message, 4000); } this.loadComments(); }
   async remove(c) { const s = this.current(); const b = this.backend(); try { await b.deleteComment(s.id, editKeyFor(s.id), c.id); this.room?.send('comment', {}); } catch (e) { this.ui.toast(e.message, 4000); } this.loadComments(); }

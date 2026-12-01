@@ -77,3 +77,16 @@ test('if the Keychain refuses, saving says so instead of failing silently', () =
   assert.equal(r.ok, false); assert.match(r.error, /Keychain access denied[\s\S]*Allow/);
   assert.equal(fs.existsSync(path.join(dir, 'crew-key.bin')), false);
 });
+
+test('thinking and effort pass through only in the allowed forms', async () => {
+  const dir = tmp(); let sent = null;
+  const fetch = async (url, init) => { sent = JSON.parse(init.body); return { ok: true, status: 200, json: async () => ({ content: [] }) }; };
+  const b = makeCrewBridge({ safeStorage: fakeSafe(), fs, path, dir, fetch }); b.setKey(KEY);
+  const m = [{ role: 'user', content: 'hi' }];
+  await b.request({ model: 'claude-sonnet-5-5', messages: m, thinking: { type: 'adaptive', display: 'summarized', extra: 1 }, output_config: { effort: 'low', other: 2 } });
+  assert.deepEqual(sent.thinking, { type: 'adaptive', display: 'summarized' });
+  assert.deepEqual(sent.output_config, { effort: 'low' });
+  await b.request({ model: 'claude-sonnet-5-5', messages: m, thinking: { type: 'enabled', budget_tokens: 99999 }, output_config: { effort: 'max' } });
+  assert.equal(sent.thinking, undefined, 'a manual budget is not passed on');
+  assert.equal(sent.output_config, undefined);
+});

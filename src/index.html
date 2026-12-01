@@ -545,6 +545,65 @@ body.chat-open .toasts { bottom: calc(40px + min(50vh, 440px) + 12px); }
 .welcome-card:hover { border-color: #1d63ff; box-shadow: 0 0 0 3px rgba(29, 99, 255, .12); }
 .welcome-card b { font-size: 14px; } .welcome-card span { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .intro-video { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 16 / 9; }
+/* Crew window: chat with the company crew. Dark like the Project space; a plain first version before the floor. */
+.crew-back { position: fixed; inset: 0; z-index: 80; background: rgba(8, 6, 12, 0.55); display: grid; place-items: center; padding: 18px; }
+.crew-win {
+  --p-ground: #0d0a12; --p-glass: rgba(34, 26, 52, 0.62); --p-edge: rgba(255, 255, 255, 0.09); --p-ink: #ece8f5; --p-muted: #b0a6c8; --p-faint: #8e84a8; --p-lav: #9b7bff; --p-lav-ink: #c4b2ff; --p-cool: #9fc3d8;
+  width: min(1180px, 100%); height: min(820px, 100%); display: flex; flex-direction: column; color: var(--p-ink); color-scheme: dark; border: 1px solid var(--p-edge); border-radius: 18px; overflow: hidden; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+  background: radial-gradient(ellipse 900px 600px at 10% -10%, #2a1d44 0%, rgba(13,10,18,0) 70%), var(--p-ground); font-size: 13.5px;
+}
+.crew-top { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--p-edge); }
+.crew-top h1 { margin: 0 8px 0 4px; font-size: 18px; font-weight: 600; }
+.crew-budget { display: flex; align-items: center; gap: 10px; color: var(--p-muted); font-size: 12px; margin-left: auto; }
+.crew-budget b { color: var(--p-ink); font-weight: 600; }
+.crew-bar { display: block; width: 110px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.09); overflow: hidden; }
+.crew-bar i { display: block; height: 100%; background: var(--p-cool); }
+.crew-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--p-muted); cursor: pointer; font-size: 12.5px; }
+.crew-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.crew-switch span { width: 28px; height: 16px; border-radius: 9px; background: rgba(255,255,255,0.12); border: 1px solid var(--p-edge); position: relative; }
+.crew-switch span::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--p-muted); transition: transform .15s; }
+.crew-switch input:checked + span { background: rgba(155, 123, 255, 0.35); border-color: var(--p-lav); }
+.crew-switch input:checked + span::after { transform: translateX(12px); background: var(--p-ink); }
+.crew-switch input:focus-visible + span { outline: 2px solid var(--p-lav-ink); outline-offset: 2px; }
+.crew-win .btn { background: rgba(255,255,255,0.06); color: var(--p-ink); border-color: var(--p-edge); }
+.crew-win .btn.primary { background: var(--p-lav); border-color: var(--p-lav); color: #140d22; }
+.crew-x { border: 0; background: none; color: var(--p-muted); font-size: 22px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.crew-banner { padding: 9px 16px; background: rgba(159, 195, 216, 0.09); border-bottom: 1px solid var(--p-edge); color: var(--p-ink); display: flex; gap: 12px; align-items: center; }
+.crew-banner.bad { background: rgba(220, 90, 90, 0.12); }
+.crew-body { display: grid; grid-template-columns: 250px 1fr; min-height: 0; flex: 1; }
+.crew-side { border-right: 1px solid var(--p-edge); overflow-y: auto; padding: 10px 8px 20px; display: grid; align-content: start; gap: 2px; }
+.crew-side h3 { margin: 14px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--p-faint); }
+.crew-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 10px; padding: 7px 8px; color: var(--p-ink); cursor: pointer; font: inherit; }
+.crew-item:hover { background: rgba(255,255,255,0.05); } .crew-item.on { background: rgba(155, 123, 255, 0.16); }
+.crew-label { display: grid; min-width: 0; } .crew-label b { font-weight: 500; } .crew-label i { font-style: normal; color: var(--p-faint); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crew-mark { flex: none; min-width: 30px; height: 30px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; display: grid; place-items: center; font: 600 10.5px var(--font-ui); letter-spacing: .02em; background: rgba(255,255,255,0.07); border: 1px solid var(--p-edge); color: var(--p-lav-ink); }
+.crew-busy { margin-left: auto; color: var(--p-cool); animation: crewpulse 1.2s ease-in-out infinite; font-size: 10px; }
+@keyframes crewpulse { 50% { opacity: .3; } }
+.crew-none { color: var(--p-faint); margin: 4px 8px; font-size: 12px; }
+.crew-main { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+.crew-main > header { padding: 14px 20px 10px; border-bottom: 1px solid var(--p-edge); }
+.crew-main h2 { margin: 0; font-size: 16px; font-weight: 600; } .crew-main header p { margin: 3px 0 0; color: var(--p-muted); font-size: 12.5px; max-width: 70ch; }
+.crew-msgs, .crew-logs { overflow-y: auto; padding: 16px 20px; display: grid; align-content: start; gap: 14px; margin: 0; }
+.crew-msg { display: flex; gap: 10px; align-items: flex-start; max-width: 760px; }
+.crew-msg.me { margin-left: auto; flex-direction: row-reverse; } .crew-msg.me .crew-mark { color: var(--p-ink); }
+.crew-bub { background: var(--p-glass); border: 1px solid var(--p-edge); border-radius: 14px; padding: 9px 13px; min-width: 0; }
+.crew-msg.me .crew-bub { background: rgba(155, 123, 255, 0.18); }
+.crew-who { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 11.5px; color: var(--p-faint); margin-bottom: 3px; } .crew-who b { color: var(--p-ink); font-size: 12.5px; font-weight: 600; }
+.crew-tag { border: 1px solid var(--p-edge); border-radius: 6px; padding: 0 5px; font-size: 10.5px; }
+.crew-text p, .crew-think p { margin: 0 0 6px; line-height: 1.5; } .crew-text p:last-child { margin-bottom: 0; } .crew-text ul, .crew-think ul { margin: 0 0 6px; padding-left: 18px; } .crew-text h4 { margin: 6px 0 4px; font-size: 13px; }
+.crew-think { margin: 2px 0 6px; } .crew-think summary { cursor: pointer; color: var(--p-cool); font-size: 12px; }
+.crew-think > div { border-left: 2px solid rgba(159, 195, 216, 0.35); padding: 4px 0 2px 10px; margin-top: 4px; color: var(--p-muted); font-size: 12.5px; }
+.crew-note { color: var(--p-muted); font-size: 12px; text-align: center; } .crew-note.bad { color: #f0a0a0; }
+.crew-typing { display: flex; align-items: center; gap: 12px; color: var(--p-cool); font-size: 12px; } .crew-typing span { animation: crewpulse 1.4s ease-in-out infinite; }
+.crew-retry { display: flex; justify-content: flex-end; }
+.crew-compose { display: flex; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid var(--p-edge); align-items: flex-end; }
+.crew-compose textarea { flex: 1; resize: none; min-height: 40px; max-height: 160px; background: rgba(255,255,255,0.05); color: var(--p-ink); border: 1px solid var(--p-edge); border-radius: 10px; padding: 9px 11px; font: inherit; }
+.crew-logs { list-style: none; }
+.crew-log { background: var(--p-glass); border: 1px solid var(--p-edge); border-radius: 12px; padding: 9px 13px; }
+.crew-log[data-view] { cursor: pointer; } .crew-log[data-view]:hover { border-color: rgba(155, 123, 255, 0.5); }
+.crew-log div { display: flex; justify-content: space-between; gap: 12px; } .crew-log div span { color: var(--p-faint); font-size: 11.5px; white-space: nowrap; }
+.crew-log p { margin: 4px 0 0; color: var(--p-muted); } .crew-log.pass { opacity: .65; } .crew-log.error b, .crew-log.blocked b { color: #f0a0a0; }
+@media (max-width: 760px) { .crew-body { grid-template-columns: 1fr; } .crew-side { display: none; } }
 .cm-row { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .cm-row > b { color: #fff; background: #e0702a; border-radius: 9px; min-width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; flex: none; }
 .cm-row.done { opacity: .55; }
@@ -575,6 +634,7 @@ body.chat-open .toasts { bottom: calc(40px + min(50vh, 440px) + 12px); }
     <div class="peers" id="peers" hidden></div>
     <button class="tb icon notif-btn" id="notif-btn" hidden title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="share-badge" id="notif-badge" hidden></span></button>
     <div class="viewer-only viewer-bar"><span class="viewer-tag">View &amp; comment</span><span class="empty" id="viewer-ver"></span><button class="tb" data-cmd="v-hide" title="Hide the selected objects (only on your screen)">Hide</button><button class="tb" data-cmd="v-showall" title="Show everything again">Show all</button></div>
+    <button class="tb not-viewer" data-cmd="crew" title="Talk with the company crew"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.2c2.4.1 4.1 1.7 4.7 4.3"/></svg><span>Crew</span></button>
     <button class="tb share-btn not-viewer" data-cmd="share" title="Share this model: a link to view, measure and comment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/></svg><span>Share</span><span class="share-badge" id="share-badge" hidden></span></button>
     <button class="tb not-viewer" data-cmd="estimate" title="Quantities and costs for this project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7.5h7M8.5 11.5h2M13.5 11.5h2M8.5 15h2M13.5 15h2M8.5 18h2M13.5 18h2"/></svg>Estimate</button>
     <button class="tb not-viewer" data-cmd="export-menu" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>Export</button>

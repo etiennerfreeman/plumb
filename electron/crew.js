@@ -43,6 +43,9 @@ function makeCrewBridge({ safeStorage, fs, path, dir, fetch: doFetch = globalThi
       if (body.system) send.system = body.system;
       if (Array.isArray(body.tools)) send.tools = body.tools;
       if (body.tool_choice) send.tool_choice = body.tool_choice;
+      // thinking: adaptive only (the 5.5 models refuse a manual budget); "summarized" makes the summary readable
+      if (body.thinking && body.thinking.type === 'adaptive') send.thinking = { type: 'adaptive', ...(['summarized', 'omitted'].includes(body.thinking.display) ? { display: body.thinking.display } : {}) };
+      if (body.output_config && ['low', 'medium', 'high'].includes(body.output_config.effort)) send.output_config = { effort: body.output_config.effort };
       const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
       try {
         const res = await doFetch(API_URL, {

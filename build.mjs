@@ -3,7 +3,7 @@ import fs from 'fs';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const minify = !process.argv.includes('--dev');
-const r = await esbuild.build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*', 'node:*'], minify, target: 'es2020', legalComments: 'none' });
+const r = await esbuild.build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*', 'node:*'], minify, target: 'es2020', legalComments: 'none', loader: { '.md': 'text' } });
 let js = r.outputFiles[0].text;
 if (js.includes('</script')) js = js.replace(/<\/script/g, '<\\/script');
 const wasmTag = (() => { const z = require('zlib'); const b = z.gzipSync(fs.readFileSync('node_modules/@mlightcad/libredwg-web/wasm/libredwg-web.wasm'), { level: 9 }); return `<script type="text/plain" id="plumb-dwg-wasm">${b.toString('base64')}</script>`; })();
@@ -24,7 +24,7 @@ console.log('bundle', (js.length / 1024).toFixed(0) + 'KB');
 }
 // Mac app page: everything inlined (three, jsPDF), so the app works offline
 {
-  const ra = await esbuild.build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', write: false, minify: true, target: 'es2022', legalComments: 'none', external: ['node:*'] });
+  const ra = await esbuild.build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', write: false, minify: true, target: 'es2022', legalComments: 'none', external: ['node:*'], loader: { '.md': 'text' } });
   let ja = ra.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
   const pdf = fs.readFileSync('node_modules/jspdf/dist/jspdf.umd.min.js', 'utf8').replace(/<\/script/g, '<\\/script');
   fs.mkdirSync('dist/app', { recursive: true });

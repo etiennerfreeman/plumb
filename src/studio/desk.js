@@ -82,7 +82,9 @@ export async function runCrew(ui, task) {
   ui.toast(msg || 'The Site Analyst stopped', r.outcome === 'finished' ? 3000 : 6000);
 }
 
-function crewSettings(ui) {
+// from anywhere (the Crew window too): find out first whether a key is saved
+export async function openCrewSettings(ui, onDone) { if (keyStatus === undefined) await refreshKeyStatus(ui); crewSettings(ui, onDone); }
+function crewSettings(ui, onDone) {
   const p = crewPrefs(); const mac = keyStatus !== null && !!native?.crew;
   const keyPart = !mac ? '<p class="ps-hint">The crew runs in the Plumb Mac app, where your API key can be stored securely.</p>'
     : `<div class="field"><label for="cs-key">Claude API key</label>
@@ -95,7 +97,7 @@ function crewSettings(ui) {
     <div class="field"><label for="cs-cap">Most one job may spend before it pauses (USD)</label><input type="number" id="cs-cap" min="0.1" max="50" step="0.5" value="${p.cap}"></div>
     <p class="ps-hint">API use is recorded on each job as a cost, next to your hours. It’s never added to an invoice.</p>
     <div class="row" style="justify-content:flex-end"><button class="btn" data-x>Done</button></div></div>`, (mm, close) => {
-    const done = () => { const cap = Number(mm.querySelector('#cs-cap').value); setCrewPrefs({ model: mm.querySelector('#cs-model').value, ...(cap > 0 ? { cap } : {}) }); close(); renderProject(ui); };
+    const done = () => { const cap = Number(mm.querySelector('#cs-cap').value); setCrewPrefs({ model: mm.querySelector('#cs-model').value, ...(cap > 0 ? { cap } : {}) }); close(); if (ui.app.mode === 'project') renderProject(ui); onDone?.(); };
     mm.querySelector('[data-x]').onclick = done;
     mm.querySelector('#cs-model').onchange = () => setCrewPrefs({ model: mm.querySelector('#cs-model').value });
     mm.querySelector('#cs-cap').onchange = () => { const cap = Number(mm.querySelector('#cs-cap').value); if (cap > 0) setCrewPrefs({ cap }); };
@@ -129,7 +131,7 @@ function crewSettings(ui) {
 }
 
 // a light Markdown reader for crew drafts: ## headings, - bullets, **bold**, paragraphs
-function mdLite(text) {
+export function mdLite(text) {
   const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   const out = []; let list = null; let para = [];
   const flush = () => { if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; } if (list) { out.push(`<ul>${list.map((li) => `<li>${inline(li)}</li>`).join('')}</ul>`); list = null; } };

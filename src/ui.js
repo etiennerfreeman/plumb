@@ -20,6 +20,7 @@ import { onLibrary } from './library.js';
 import { openEstimate } from './estimateUI.js';
 import { renderProject, addSamplesToDesk } from './studio/desk.js';
 import { welcome, playIntro, openTutorial } from './onboarding.js';
+import { openCrew } from './studio/crewRoomUI.js';
 import { exportOBJ, exportSTL, exportGLB, exportPNG, deliver, native } from './io.js';
 
 const ic = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -245,6 +246,7 @@ export class UI {
     else if (c === 'extents') app.view.zoomExtents();
     else if (c === 'estimate') this.openEstimate();
     else if (c === 'share') app.sharing?.open();
+    else if (c === 'crew') openCrew(this);
     else if (c === 'v-hide') app.hideSelection();
     else if (c === 'v-showall') app.unhideAll();
     else if (c === 'view-to-drawing') this.viewToDrawing();

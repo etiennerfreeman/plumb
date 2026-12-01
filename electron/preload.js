@@ -18,4 +18,13 @@ contextBridge.exposeInMainWorld('plumbNative', {
     clearKey: () => ipcRenderer.invoke('crewClearKey'),
     request: (body) => ipcRenderer.invoke('crewRequest', body),
   },
+  // company data (Studio folder) and the shell's keep-running setting
+  studio: {
+    read: (name) => ipcRenderer.invoke('studioRead', name),
+    write: (name, text) => ipcRenderer.invoke('studioWrite', name, text),
+  },
+  shell: {
+    get: () => ipcRenderer.invoke('shellGet'),
+    setKeepRunning: (on) => ipcRenderer.invoke('shellSetKeepRunning', on),
+  },
 });

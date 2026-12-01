@@ -1,6 +1,7 @@
 // Plumb — thin Mac shell. Loads <Plumb folder>/app/plumb.html and reloads when it changes.
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage, Tray, nativeImage } = require('electron');
 const { makeCrewBridge } = require('./crew.js');
+const { makeStudioStore, TRAY_PNG } = require('./studio.js');
 const path = require('path');
 const fs = require('fs');
 
@@ -11,19 +12,38 @@ for (const d of Object.values(DIRS)) { try { fs.mkdirSync(d, { recursive: true }
 const PAGE = path.join(DIRS.app, 'plumb.html');
 const SETTINGS = path.join(ROOT, 'Settings'); // crew key (encrypted) lives here
 const RECOVERY = path.join(DIRS.projects, '.recovery.plumb');
+const STUDIO = path.join(ROOT, 'Studio'); // company data: crew threads, members, spend
 app.setName('Plumb');
 
 let win = null;
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'Plumb', backgroundColor: '#f4f3ef',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false, spellcheck: false, backgroundThrottling: false },
   });
   if (fs.existsSync(PAGE)) win.loadFile(PAGE);
   else win.loadURL('data:text/html,' + encodeURIComponent(`<body style="font:15px system-ui;padding:40px">Plumb couldn't find <code>${PAGE}</code>.</body>`));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  // with "keep the crew running" on, closing the window only hides it; the crew carries on and the menu bar icon brings it back
+  win.on('close', (e) => { if (keepRunning() && !quitting) { e.preventDefault(); win.hide(); showTray(); } });
   win.on('closed', () => { win = null; });
 }
+
+// ---- keep running in the menu bar (a setting, stored in Settings/shell.json) ----
+let quitting = false, tray = null;
+const SHELL = path.join(SETTINGS, 'shell.json');
+const shellPrefs = () => { try { return JSON.parse(fs.readFileSync(SHELL, 'utf8')); } catch (e) { return {}; } };
+const keepRunning = () => !!shellPrefs().keepRunning;
+const showWin = () => { if (!win) createWindow(); else { win.show(); win.focus(); } };
+function showTray() {
+  if (tray) return;
+  const img = nativeImage.createFromDataURL(TRAY_PNG); img.setTemplateImage(true);
+  tray = new Tray(img.resize({ width: 18, height: 18 }));
+  tray.setToolTip('Plumb: the crew is still running');
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Plumb', click: showWin }, { type: 'separator' }, { label: 'Quit Plumb', click: () => { quitting = true; app.quit(); } }]));
+  tray.on('click', showWin);
+}
+app.on('before-quit', () => { quitting = true; });
 
 // live updates: reload when app/plumb.html is replaced
 let timer = null, lastM = 0;
@@ -140,6 +160,17 @@ ipcMain.handle('crewSetKey', safely(async (e, key) => crewBridge().setKey(key)))
 ipcMain.handle('crewClearKey', safely(async () => crewBridge().clearKey()));
 ipcMain.handle('crewRequest', safely(async (e, body) => crewBridge().request(body)));
 
+// ---- company data in the Studio folder ----
+const studio = makeStudioStore({ fs, path, dir: STUDIO });
+ipcMain.handle('studioRead', safely(async (e, name) => ({ ok: true, text: studio.read(name) })));
+ipcMain.handle('studioWrite', safely(async (e, name, text) => ({ ok: studio.write(name, String(text)) })));
+ipcMain.handle('shellGet', safely(async () => ({ ok: true, keepRunning: keepRunning() })));
+ipcMain.handle('shellSetKeepRunning', safely(async (e, on) => {
+  const p = { ...shellPrefs(), keepRunning: !!on }; fs.mkdirSync(SETTINGS, { recursive: true }); writeAtomic(SHELL, JSON.stringify(p));
+  if (!on && tray) { tray.destroy(); tray = null; }
+  return { ok: true, keepRunning: !!on };
+}));
+
 // ---- menus ----
 function menu() {
   const send = (cmd) => () => win && win.webContents.executeJavaScript(`window.plumb && window.plumb.ui && window.plumb.ui.menuCommand && window.plumb.ui.menuCommand(${JSON.stringify(cmd)})`, true).catch(() => {});
@@ -164,5 +195,5 @@ function menu() {
 }
 
 app.whenReady().then(() => { menu(); createWindow(); watch(); });
-app.on('activate', () => { if (!win) createWindow(); });
+app.on('activate', () => showWin());
 app.on('window-all-closed', () => app.quit());
