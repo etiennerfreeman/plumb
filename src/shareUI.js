@@ -1,5 +1,6 @@
 // Share button (owner) and the read-and-comment viewer a share link opens.
 import { units } from './units.js';
+import { FORMAT } from './fileformat.js';
 import { shareConfig, saveShareConfig, shareReady, backendFor, createShare, editKeyFor, shareLink, sharePayload, viewerToken, tokenHash } from './share.js';
 import { Room, Notices, flyToComment, lsGet, lsSet, OWNER_NAME_KEY, VIEWER_NAME_KEY } from './room.js';
 import { viewerOnboarding, viewerHelp } from './onboarding.js';
@@ -203,7 +204,11 @@ export async function bootViewer(app, ui, params) {
     const pose = first ? null : app.view.getPose();
     const hidden = new Set(); if (!first) app.model.walk((i) => { if (i.hidden && !v.pubHidden?.has(i.id)) hidden.add(i.id); });
     const dims = first ? [] : app.model.dims.filter((d) => !app.viewerPublished('dim', d)); const guides = first ? [] : app.model.guides.filter((g) => !app.viewerPublished('guide', g));
-    app.model.load(JSON.parse(s.data)); units.format = app.model.settings.units || units.format; units.precision = app.model.settings.precision || units.precision; v.pubHidden = new Set(); app.model.walk((i) => { if (i.hidden) v.pubHidden.add(i.id); });
+    // a viewer page older than the designer's Plumb still shows the model (it's read-only, so nothing can be lost);
+    // newer parts it doesn't know are skipped, and it says so once
+    const data = JSON.parse(s.data);
+    if (data.format > FORMAT) { data.format = FORMAT; if (!v.warnedOld) { v.warnedOld = true; setTimeout(() => ui.toast('This viewer page is older than the designer’s Plumb. If something looks missing, ask them to update the viewer.', 8000), 1200); } }
+    app.model.load(data); units.format = app.model.settings.units || units.format; units.precision = app.model.settings.precision || units.precision; v.pubHidden = new Set(); app.model.walk((i) => { if (i.hidden) v.pubHidden.add(i.id); });
     v.pubSig = { dim: new Set(app.model.dims.map(annoSig.dim)), guide: new Set(app.model.guides.map(annoSig.guide)) };
     app.model.walk((i) => { if (hidden.has(i.id)) i.hidden = true; }); app.model.dims.push(...dims); app.model.guides.push(...guides);
     app.ctxPath = []; app.clearSel(false); app.reloadFromModel();

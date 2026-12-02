@@ -227,6 +227,7 @@ export class UI {
     const one = hasInst && s.insts.size === 1 ? def.insts.find((i) => s.insts.has(i.id)) : null;
     const items = [];
     const oneDef = one && app.model.def(one.def);
+    if (one && oneDef.kind === 'drawing' && app.model.drawingOf(oneDef)?.ents.some((x) => x.t === 'image')) items.push({ label: 'Scale image…', run: () => { app.setTool('scaleimage'); app.tools.scaleimage.start(one.id); } });
     if (one && oneDef.kind === 'drawing') { items.push({ label: 'Edit items here', run: () => app.enterDrawing(one.id) }, { label: 'Open in Drawings', run: () => this.setMode('drawings', oneDef.drawing) }, { label: 'Imprint into model', run: () => app.imprint(one.id) }, '-'); }
     else if (one && oneDef.kind === 'plant') { /* plants have nothing to open */ }
     else if (one) items.push({ label: `Edit ${oneDef.kind === 'component' ? 'Component' : 'Group'}`, run: () => app.enterContext(one.id) });
@@ -389,7 +390,7 @@ export class UI {
     if (native) {
       try {
         const r = await native.saveProject(json, this.docName(), as ? null : this.app.filePath || null);
-        if (r && r.path) { this.app.filePath = r.path; if (!this.app.model.settings.name || this.app.model.settings.name === 'Untitled') this.app.model.settings.name = r.name.replace(/\.plumb$|\.json$/i, ''); this.app.dirty = false; this.refresh(); this.toast(`Saved ${r.name}`); this.syncNative(); }
+        if (r && r.path) { this.app.filePath = r.path; this.app.cleanUndo = this.app.model.undoStack?.length || 0; if (!this.app.model.settings.name || this.app.model.settings.name === 'Untitled') this.app.model.settings.name = r.name.replace(/\.plumb$|\.json$/i, ''); this.app.dirty = false; this.refresh(); this.toast(`Saved ${r.name}`); this.syncNative(); }
       } catch (err) { this.toast('Couldn’t save: ' + err.message, 5000); }
       return;
     }
@@ -399,6 +400,14 @@ export class UI {
     if (native) { try { const r = await native.openProject(); if (r) this.loadText(r.text, r.name, r.path); } catch (err) { this.toast('Couldn’t open: ' + err.message, 5000); } return; }
     $('file-open').value = ''; $('file-open').click();
   }
+  // a .plumb file double-clicked in Finder
+  openFromFinder(r) {
+    if (!r) return; if (r.error) { this.toast(r.error, 6000); return; }
+    const app = this.app; const edited = (app.model.undoStack?.length || 0) !== (app.cleanUndo || 0);
+    if (r.path && r.path === app.filePath && !edited) { this.toast(`${r.name} is already open.`); return; }
+    const go = () => this.loadText(r.text, r.name, r.path);
+    if (edited || !app.filePath) this.confirm(`Open ${r.name}?`, app.filePath ? 'The project you have open has changes since it was last saved. Save it first if you want to keep them.' : 'The project you have open hasn’t been saved. Save it first if you want to keep it.', 'Open', go); else go();
+  }
   loadText(text, fname, path = null) {
     try {
       const j = JSON.parse(text);
@@ -406,7 +415,7 @@ export class UI {
       if (j.format > FORMAT) throw new NewerFileError(j.format);
       this.setMode('model');
       this.app.model.load(j); if (!j.settings?.name) this.app.model.settings.name = fname.replace(/\.(json|plumb)$/i, '');
-      this.app.filePath = path; this.app.dirty = false;
+      this.app.filePath = path; this.app.dirty = false; this.app.cleanUndo = this.app.model.undoStack?.length || 0;
       this.app.ctxPath = []; this.app.clearSel(false); this.app.reloadFromModel(); this.app.view.zoomExtents(); this.toast(this.openedMsg(fname)); this.autosave(); this.syncNative();
     } catch (err) { this.toast(err instanceof NewerFileError ? err.message : 'That file isn’t a Plumb project (.plumb or .json saved from Plumb).', 6000); }
   }

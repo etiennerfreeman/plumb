@@ -43,6 +43,7 @@ app.drawings = new Drawings(app);
 app.reloadFromModel();
 app.view.setView('iso');
 ui.syncNative();
+if (native?.onOpenFile) native.onOpenFile((r) => ui.openFromFinder(r));
 if (shared) bootViewer(app, ui, shared);
 else { app.sharing = new Sharing(app, ui); loadLibrary(() => [...starterItems(app.model), ...kitItems(app.model)]); setTimeout(() => welcome(app, ui), 700); startCrew(app); }
 if (!restored) setTimeout(() => ui.toast('This is a sample backyard. File → New starts an empty model.', 5000), 600);

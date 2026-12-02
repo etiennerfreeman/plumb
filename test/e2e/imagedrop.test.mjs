@@ -110,3 +110,70 @@ test('the menu bar holds the logo, the file name, File and Edit, above the space
   await shot(page, 'menubar');
   assert.deepEqual(errors, []);
 });
+
+test('Drawings: right-click an image → Scale image, two points, the real distance: the image is resized to match', async () => {
+  const { page, errors } = await app.open();
+  await page.evaluate(() => plumb.ui.setMode('drawings')); await page.waitForTimeout(800);
+  await dropPNG(page, '#draw-canvas');
+  const im0 = await page.evaluate(() => { const ed = plumb.drawings; ed.sel.clear(); const im = ed.dw.ents.at(-1); return { id: im.id, p: im.p, w: im.w, h: im.h }; });
+  // right-click the image: the menu offers Scale image
+  const at = await page.evaluate(({ p, w, h }) => { const ed = plumb.drawings; const r = ed.canvas.getBoundingClientRect(); const s = { x: (p.x + w / 2 - ed.v.cx) * ed.v.z + ed.v.W / 2, y: -(p.y + h / 2 - ed.v.cy) * ed.v.z + ed.v.H / 2 }; return { x: r.left + s.x, y: r.top + s.y }; }, im0);
+  await page.mouse.click(at.x, at.y, { button: 'right' }); await page.waitForTimeout(200);
+  await page.click('.menu >> text=Scale image…'); await page.waitForTimeout(200);
+  // first point: its lower-left corner; second: 0.5 of its width along; then 10' between them
+  const typ = async (t) => { await page.evaluate((t) => plumb.drawings.submit(t), t); await page.waitForTimeout(120); };
+  await typ(`${im0.p.x},${im0.p.y}`); await typ(`${im0.p.x + im0.w / 2},${im0.p.y}`); await typ(`10'`);
+  const im1 = await page.evaluate((id) => { const e = plumb.drawings.ent(id); return { p: e.p, w: e.w, h: e.h }; }, im0.id);
+  assert.ok(Math.abs(im1.w / 2 - 120) < 1e-6, `half its width is now 10' (got ${im1.w / 2})`);
+  assert.ok(Math.abs(im1.w / im1.h - im0.w / im0.h) < 1e-9, 'proportions kept');
+  assert.ok(Math.abs(im1.p.x - im0.p.x) < 1e-6 && Math.abs(im1.p.y - im0.p.y) < 1e-6, 'the first point stays put');
+  await page.evaluate(() => plumb.undo()); await page.waitForTimeout(200);
+  assert.ok(Math.abs(await page.evaluate((id) => plumb.drawings.ent(id).w, im0.id) - im0.w) < 1e-9, 'one undo');
+  assert.deepEqual(errors, []);
+});
+
+test('Models: right-click a placed image → Scale image, click two points on it, type the distance', async () => {
+  const { page, errors } = await app.open();
+  await page.evaluate(() => { plumb.ui.setMode('model'); plumb.view.setView?.('top'); }); await page.waitForTimeout(800);
+  await dropPNG(page, '#view canvas');
+  const r = await page.evaluate(() => {
+    const app = plumb; const inst = app.ctxDef().insts.at(-1); const dw = app.model.drawings.at(-1); const im = dw.ents[0];
+    const W = app.ctxWorld().multiply(inst.m); const THREE_V = (x, y) => app.view.modelCenter().clone().set(x, y, 0).applyMatrix4(W);
+    const a = THREE_V(im.p.x, im.p.y), b = THREE_V(im.p.x + im.w, im.p.y);
+    return { id: inst.id, w0: im.w, p0: im.p, sa: app.view.toScreen(a), sb: app.view.toScreen(b) };
+  });
+  // the right-click menu has it
+  const items = await page.evaluate((id) => { const app = plumb; app.clearSel(false); app.selItem({ type: 'inst', id }); app.selChanged(); app.ui.contextMenu(100, 100, { type: 'inst', id }); return [...document.querySelectorAll('.menu button, .menu [role=menuitem]')].map((b) => b.textContent); }, r.id);
+  assert.ok(items.some((t) => /Scale image/.test(t)), items.join('|'));
+  await page.click('.menu >> text=Scale image…'); await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => plumb.toolName), 'scaleimage');
+  await page.evaluate(({ sa, sb }) => { const t = plumb.tool; t.move({ x: sa.x, y: sa.y }); t.click({ x: sa.x, y: sa.y }); t.move({ x: sb.x, y: sb.y }); t.click({ x: sb.x, y: sb.y }); }, r);
+  const ok = await page.evaluate(() => plumb.tool.vcb(`20'`));
+  assert.ok(ok, 'the typed distance applies');
+  const im = await page.evaluate(() => { const e = plumb.model.drawings.at(-1).ents[0]; return { w: e.w, p: e.p }; });
+  assert.ok(Math.abs(im.w - 240) < 0.5, `the clicked width is now 20' (got ${im.w})`);
+  assert.ok(Math.abs(im.p.x - r.p0.x) < 0.5 && Math.abs(im.p.y - r.p0.y) < 0.5, 'scaled around the first point');
+  assert.equal(await page.evaluate(() => plumb.toolName), 'select', 'back to Select');
+  await shot(page, 'scaleimage-model');
+  assert.deepEqual(errors, []);
+});
+
+test('a project double-clicked in Finder opens (asking first when the open one isn’t saved)', async () => {
+  const { page, errors } = await app.open();
+  const text = await page.evaluate(() => { plumb.model.settings.name = 'From Finder'; return JSON.stringify(plumb.model.serialize()); });
+  await page.evaluate(() => plumb.newModel()); await page.waitForTimeout(300);
+  await page.evaluate((text) => plumb.ui.openFromFinder({ text, name: 'From Finder.plumb', path: '/Users/x/Plumb/Projects/From Finder.plumb' }), text);
+  await page.waitForTimeout(200);
+  assert.match(await page.evaluate(() => document.querySelector('.modal')?.innerText || ''), /hasn’t been saved/);
+  await page.click('.modal [data-ok]'); await page.waitForTimeout(500);
+  const r = await page.evaluate(() => ({ name: plumb.model.settings.name, path: plumb.filePath, faces: plumb.model.root.mesh.f.size }));
+  assert.equal(r.name, 'From Finder'); assert.equal(r.path, '/Users/x/Plumb/Projects/From Finder.plumb');
+  // the same file again, unchanged: nothing to ask, it's already open
+  await page.evaluate((text) => plumb.ui.openFromFinder({ text, name: 'From Finder.plumb', path: '/Users/x/Plumb/Projects/From Finder.plumb' }), text);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => !!document.querySelector('.modal')), false);
+  // an unreadable file is reported
+  await page.evaluate(() => plumb.ui.openFromFinder({ error: 'Couldn’t open X.plumb: permission denied' })); await page.waitForTimeout(200);
+  assert.match(await page.evaluate(() => document.body.innerText), /permission denied/);
+  assert.deepEqual(errors, []);
+});

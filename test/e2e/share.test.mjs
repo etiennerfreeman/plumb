@@ -216,3 +216,15 @@ test('reviewers delete their own dimensions by right-clicking them; the designer
   assert.equal(await v.evaluate(() => plumb.model.dims.length), 1);
   await v.close(); await t.page.close();
 });
+
+test('a viewer page older than the designer’s Plumb still shows the model, and says it is out of date', async () => {
+  const t = await app.open(); const link = await ownerWithShare(t);
+  // the designer's Plumb moves to a newer file format than this viewer knows
+  await t.page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('plumb-mem:share:')) { const s = JSON.parse(localStorage.getItem(k)); if (!s) continue; const d = JSON.parse(s.data); d.format = 99; d.futureThing = { x: 1 }; s.data = JSON.stringify(d); localStorage.setItem(k, JSON.stringify(s)); } });
+  const { v, errors } = await openViewer(t, link);
+  assert.equal(await v.evaluate(() => plumb.model.root.mesh.f.size), 6, 'the model came through');
+  await v.waitForTimeout(1500);
+  assert.match(await v.evaluate(() => document.body.innerText), /viewer page is older/);
+  assert.deepEqual(errors, []);
+  await v.close(); await t.page.close();
+});

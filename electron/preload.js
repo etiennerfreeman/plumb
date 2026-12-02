@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('plumbNative', {
   saveProject: (json, name, path) => ipcRenderer.invoke('saveProject', json, name, path || null),
   openProject: () => ipcRenderer.invoke('openProject'),
+  // a project opened from Finder (double-click or Open With): cb({ text, name, path } or { error })
+  onOpenFile: (cb) => { ipcRenderer.on('openFile', (e, r) => cb(r)); ipcRenderer.send('openFileListening'); },
   renameProject: (path, name) => ipcRenderer.invoke('renameProject', path, name),
   saveFile: (filename, bytes, kind) => ipcRenderer.invoke('saveFile', filename, bytes, kind),
   writeRecovery: (json, path) => ipcRenderer.invoke('writeRecovery', json, path || null),

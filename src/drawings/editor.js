@@ -735,7 +735,10 @@ export class Drawings {
     if (!this.sel.has(ent.id)) { this.sel.clear(); this.sel.add(ent.id); this.draw(); this.refreshPanels(); }
     const go = (cmd) => () => { if (cmd === 'DIVIDE') { this.sel = new Set([ent.id]); this.ctxPoint = raw; } this.run(cmd); this.input.focus(); };
     const div = ['line', 'pline', 'arc', 'circle'].includes(ent.t) && this.sel.size === 1;
+    // an image here, even under other line work
+    const img = ent.t === 'image' ? ent : this.visibleEnts().filter((e) => e.t === 'image' && G.polyContains(G.imgCorners(e), raw)).at(-1);
     this.ui.menu(ev.clientX, ev.clientY, [
+      ...(img ? [{ label: 'Scale image…', run: () => { this.sel = new Set([img.id]); this.pickfirst = [img]; this.run('SCALEIMAGE'); this.input.focus(); } }, '-'] : []),
       ...(div ? [{ label: 'Divide…', run: go('DIVIDE') }, '-'] : []),
       { label: 'Move', key: 'M', run: go('MOVE') }, { label: 'Copy', key: 'CO', run: go('COPY') }, { label: 'Rotate', key: 'RO', run: go('ROTATE') }, { label: 'Scale', key: 'SC', run: go('SCALE') },
       ...(div ? [{ label: 'Offset', key: 'O', run: () => { this.sel.clear(); this.run('OFFSET'); this.input.focus(); } }] : []),

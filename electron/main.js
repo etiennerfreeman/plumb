@@ -16,6 +16,13 @@ const STUDIO = path.join(ROOT, 'Studio'); // company data: crew threads, members
 app.setName('Plumb');
 
 let win = null;
+// .plumb files opened from Finder (double-click, Open With, dropped on the Dock icon). macOS can send these
+// before the window or page exists, so they wait until the page says it's listening.
+const openQueue = []; let pageListening = false;
+function readProjectFile(p) { try { return { text: fs.readFileSync(p, 'utf8'), name: path.basename(p), path: p }; } catch (err) { return { error: `Couldn’t open ${path.basename(p)}: ${err.message}` }; } }
+function flushOpens() { if (!win || !pageListening) return; while (openQueue.length) win.webContents.send('openFile', readProjectFile(openQueue.shift())); }
+app.on('open-file', (e, p) => { e.preventDefault(); openQueue.push(p); if (app.isReady()) { showWin(); flushOpens(); } });
+ipcMain.on('openFileListening', () => { pageListening = true; flushOpens(); });
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'Plumb', backgroundColor: '#f4f3ef',
@@ -26,7 +33,8 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   // with "keep the crew running" on, closing the window only hides it; the crew carries on and the menu bar icon brings it back
   win.on('close', (e) => { if (keepRunning() && !quitting) { e.preventDefault(); win.hide(); showTray(); } });
-  win.on('closed', () => { win = null; });
+  win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) pageListening = false; });
+  win.on('closed', () => { win = null; pageListening = false; });
 }
 
 // ---- keep running in the menu bar (a setting, stored in Settings/shell.json) ----
@@ -194,6 +202,7 @@ function menu() {
   ]));
 }
 
+for (const a of process.argv.slice(1)) if (/\.plumb$/i.test(a) && fs.existsSync(a)) openQueue.push(path.resolve(a));
 app.whenReady().then(() => { menu(); createWindow(); watch(); });
 app.on('activate', () => showWin());
 app.on('window-all-closed', () => app.quit());

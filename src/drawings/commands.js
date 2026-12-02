@@ -250,6 +250,21 @@ export function* SCALE(ed) {
   }
   ed.highlight = [];
 }
+// right-click an image → Scale image: two points on the picture, then the real distance between them
+export function* SCALEIMAGE(ed) {
+  const sel = (yield* selection(ed, 'Select the image to scale:')).filter((e) => e.t === 'image');
+  if (!sel.length) { ed.msg?.('<Pick an image to scale.>'); return; }
+  ed.highlight = sel.map((e) => e.id);
+  const a = yield ed.reqPoint('Scale image — click the first point of a known distance on the image:'); if (!a || a.option) { ed.highlight = []; return; }
+  const b = yield ed.reqPoint('Click the second point:', { base: a }); if (!b || b.option) { ed.highlight = []; return; }
+  const L0 = dist(a, b); if (!(L0 > 1e-9)) { ed.highlight = []; return; }
+  const n = yield ed.reqValue(`Type the real distance between those points (now ${formatLength(L0)}), then Enter:`, { length: true });
+  ed.highlight = [];
+  if (!(n > 0)) return;
+  const k = n / L0; const m = G.mS(k, a.x, a.y);
+  ed.commit('Scale image', () => sel.forEach((e) => ed.replace(e, G.xform(e, m))));
+  ed.msg?.(`<Image scaled ×${+k.toFixed(4)}: those points are now ${formatLength(n)} apart.>`);
+}
 export function* MIRROR(ed) {
   const sel = yield* selection(ed); if (!sel.length) return; ed.highlight = sel.map((e) => e.id);
   const a = yield ed.reqPoint('Specify first point of mirror line:'); if (!a || a.option) { ed.highlight = []; return; }
@@ -692,7 +707,7 @@ export const COMMANDS = {
   LINE: { fn: LINE, alias: ['L'], label: 'Line' }, PLINE: { fn: PLINE, alias: ['PL', 'POLYLINE', 'POLY'], label: 'Polyline' }, RECTANG: { fn: RECTANG, alias: ['REC', 'RECT', 'RECTANGLE'], label: 'Rectangle' },
   CIRCLE: { fn: CIRCLE, alias: ['C', 'CIR'], label: 'Circle' }, TANCIRCLE: { fn: TANCIRCLE, alias: ['TC', 'TTR', 'CTAN'], label: 'Circle tangent to two lines' }, TANLINE: { fn: TANLINE, alias: ['TL', 'CTL'], label: 'Circle tangent to a line at a point' }, ARC: { fn: ARC, alias: ['A'], label: 'Arc' },
   MOVE: { fn: MOVE, alias: ['M'], label: 'Move' }, COPY: { fn: COPY, alias: ['CO', 'CP', 'ARRAY', 'AR', 'ARRAYRECT', 'ARRAYPATH'], label: 'Copy' }, ROTATE: { fn: ROTATE, alias: ['RO'], label: 'Rotate' },
-  SCALE: { fn: SCALE, alias: ['SC'], label: 'Scale' }, MIRROR: { fn: MIRROR, alias: ['MI'], label: 'Mirror' }, OFFSET: { fn: OFFSET, alias: ['O'], label: 'Offset' },
+  SCALE: { fn: SCALE, alias: ['SC'], label: 'Scale' }, SCALEIMAGE: { fn: SCALEIMAGE, alias: ['SCI'], label: 'Scale image' }, MIRROR: { fn: MIRROR, alias: ['MI'], label: 'Mirror' }, OFFSET: { fn: OFFSET, alias: ['O'], label: 'Offset' },
   TRIM: { fn: TRIM, alias: ['TR'], label: 'Trim' }, EXTEND: { fn: EXTEND, alias: ['EX'], label: 'Extend' }, FILLET: { fn: FILLET, alias: ['F'], label: 'Fillet' },
   ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
   DIST: { fn: DIST, alias: ['DI', 'DISTANCE', 'MEASURE', 'MEA', 'MEASUREGEOM'], label: 'Measure distance' },

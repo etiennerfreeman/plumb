@@ -5,6 +5,7 @@ import { axisInfo } from './infer.js';
 import { parseLength, formatLength } from './units.js';
 import { basisFor, circlePoints, ekey, pip2D } from './mesh.js';
 import { DwEditTool, PlantTool, LibPlaceTool } from './dwedit.js';
+import * as DG from './drawings/geom.js';
 
 const V3 = THREE.Vector3;
 const POINTY = new Set(['endpoint', 'midpoint', 'edge', 'guidept', 'origin', 'guide', 'intersection', 'apparent', 'center', 'perpendicular', 'track']);
@@ -987,6 +988,57 @@ class TapeTool extends Tool {
   key(e) { if (e.key === 'Escape' && this.a) { this.reset(); return true; } return false; }
 }
 
+// ============ Scale image ============
+// right-click an image → Scale image: click two points on the picture, type the real distance between them,
+// and the image is resized (around the first point) so that distance is true. Changes the image in its drawing.
+class ScaleImageTool extends Tool {
+  reset() { this.a = this.b = null; this.view.setPreview(); this.app.ui.tip(null); }
+  start(instId) { this.instId = instId; this.reset(); this.app.ui.status(); }
+  deactivate() { super.deactivate(); this.instId = null; }
+  get busy() { return !!this.a; }
+  vcbLabel() { return 'Distance'; }
+  status() { return !this.instId ? 'Right-click an image and choose Scale image.' : !this.a ? 'Scale image: click the first point of a known distance on the image.' : !this.b ? 'Click the second point.' : 'Type the real distance between the two points (e.g. 24\' or 6\' 4"), then press Enter. Esc to cancel.'; }
+  frame() {
+    const app = this.app; const def = app.ctxDef(); const inst = def.insts.find((i) => i.id === this.instId); if (!inst) return null;
+    const d = app.model.def(inst.def); const dw = app.model.drawingOf(d); if (!dw) return null;
+    const W = app.ctxWorld().multiply(inst.m); const n = new V3().setFromMatrixColumn(W, 2).normalize(); const o = new V3().setFromMatrixPosition(W);
+    return { inst, def: d, dw, W, inv: W.clone().invert(), n, o };
+  }
+  pointAt(e, f) { return planePoint(this.app, e, f.n, f.o, { from: this.a }); }
+  move(e) {
+    const f = this.frame(); if (!f || this.b) return;
+    const { p, inf } = this.pointAt(e, f); this.app.ui.marker(inf);
+    if (this.a) { this.view.setPreview([{ a: this.a, b: p, color: '#d97706', width: 2, dash: true }, ...nodeSegs(this.view, this.a, '#d97706')]); this.app.ui.vcbShow(formatLength(this.a.distanceTo(p))); this.app.ui.tip(`Now ${formatLength(this.a.distanceTo(p))}`, e); }
+  }
+  click(e) {
+    const f = this.frame(); if (!f) { this.app.setTool('select'); return; }
+    const { p } = this.pointAt(e, f);
+    if (!this.a) { this.a = p.clone(); this.app.ui.status(); return; }
+    if (this.b) return;
+    if (p.distanceTo(this.a) < 1e-6) return;
+    this.b = p.clone(); this.app.ui.vcbClear?.();
+    this.view.setPreview([{ a: this.a, b: this.b, color: '#d97706', width: 2.4 }, ...nodeSegs(this.view, this.a, '#d97706'), ...nodeSegs(this.view, this.b, '#d97706')]);
+    this.app.ui.tip(`Type the real distance (now ${formatLength(this.a.distanceTo(this.b))}), then Enter`, e); this.app.ui.status();
+  }
+  vcb(t) {
+    if (!this.a || !this.b) return false; const L = parseLength(t); if (!(L > 0)) return false;
+    const f = this.frame(); if (!f) return false;
+    const la = this.a.clone().applyMatrix4(f.inv), lb = this.b.clone().applyMatrix4(f.inv);
+    const k = L / Math.hypot(lb.x - la.x, lb.y - la.y); if (!isFinite(k) || k <= 0) return false;
+    const imgs = f.dw.ents.filter((x) => x.t === 'image'); if (!imgs.length) return false;
+    const q = { x: la.x, y: la.y };
+    const hit = imgs.filter((im) => DG.polyContains(DG.imgCorners(im), q));
+    const ids = new Set((hit.length ? hit : imgs).map((x) => x.id));
+    const m = DG.mS(k, la.x, la.y);
+    this.app.begin('Scale image');
+    f.dw.ents = f.dw.ents.map((x) => (ids.has(x.id) ? DG.xform(x, m) : x));
+    this.app.changed(f.def);
+    this.app.ui.toast(`Image scaled ×${+k.toFixed(4)}: those points are now ${formatLength(L)} apart.`);
+    this.reset(); this.app.setTool('select'); return true;
+  }
+  key(e) { if (e.key === 'Escape') { this.reset(); this.app.setTool('select'); return true; } return false; }
+}
+
 // ============ Comment (shared-model viewer) ============
 // click the part the comment is about, then where its note should sit; a leader joins the two
 class CommentTool extends Tool {
@@ -1368,6 +1420,6 @@ export function makeTools(app) {
     move: new MoveTool(app), rotate: new RotateTool(app), scale: new ScaleTool(app),
     tape: new TapeTool(app), dimension: new DimensionTool(app), paint: new PaintTool(app), eraser: new EraserTool(app),
     comment: new CommentTool(app), orbit: new OrbitTool(app), pan: new PanTool(app), zoom: new ZoomTool(app), place: new PlaceTool(app), placedrawing: new PlaceDrawingTool(app), section: new SectionTool(app),
-    dwedit: new DwEditTool(app), plant: new PlantTool(app), libplace: new LibPlaceTool(app), divide: new DivideTool(app), array: new ArrayTool(app),
+    dwedit: new DwEditTool(app), plant: new PlantTool(app), libplace: new LibPlaceTool(app), divide: new DivideTool(app), array: new ArrayTool(app), scaleimage: new ScaleImageTool(app),
   };
 }

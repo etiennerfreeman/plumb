@@ -19,7 +19,12 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
 - Changes to `electron/` (main.js, preload.js, crew.js) must be copied into `Plumb.app/Contents/Resources/app/`, then the app quit and reopened. Plumb.app runs Electron 33.
 - Web artifact: https://claude.ai/artifact/BGPA3zgtCsv9Ym4GEjjLRA
 
+## Opening files from Finder (added 2026-12-01)
+- Plumb.app's Info.plist declares the `.plumb` type (`com.etienne.plumb.project`, Plumb as owner), added by `tools/mac/add-document-type.py <Plumb.app>`. Run it again whenever Plumb.app is rebuilt or replaced (the original is kept as `Info.plist.orig`).
+- macOS sends double-clicked files to `app.on('open-file')` in electron/main.js, possibly before the window exists. They queue until the page calls `plumbNative.onOpenFile` (preload), which listens and sends `openFileListening`. The page opens them with `ui.openFromFinder`, asking first if the open project is unsaved or has changes since it was last saved (judged by the undo history).
+
 ## Project file format
+- **Share viewer and the file format:** the hosted viewer page (Netlify) is a separate copy of Plumb and only changes when it is redeployed. Since 2026-12-01 a viewer older than the designer's Plumb still opens newer shares (read-only, it skips what it doesn't know) and says it is out of date; before that, it refused them and showed an empty interface. Redeploy `dist/viewer/index.html` (also copied to `~/Applications/Plumb/Sharing/plumb-viewer/`) whenever Plumb's file format or viewer features change.
 - Project files carry `format` (currently 3). `src/fileformat.js` holds `FORMAT`, `MIGRATIONS[n]` (n to n+1) and `upgradeProject`.
 - Format 3 (2026-11-19) added `tasks`, `invoices` and `timesheet` to every project; older projects get empty lists.
 - Older files are upgraded on open, and the app says so. Files from a newer Plumb are refused, never half-opened.
@@ -39,6 +44,7 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
   - Sheets: an image item.
   - Models: a new drawing named "Image: <file>", placed flat on the ground at z 0.05. The model view draws drawing images as textured planes (view.addImagePlane), and their outlines can be picked and snapped to.
   - Each image arrives about 420 px wide on screen and drops centred where it landed. The user sets its true size with SCALE Reference.
+  - **Scale image** (right-click an image, in Drawings or Models): click two points on the picture and type the real distance between them; the image is resized around the first point, keeping its proportions, in one undo. In Drawings it's the SCALEIMAGE command (alias SCI) and is offered even when line work lies over the image. In Models it's the `scaleimage` tool: points are taken on the image's own plane, and the image is changed in its drawing, so Drawings shows the same size. Not in Sheets (sheet images are paper items with no real-world scale).
   - Dropping is ignored in the share viewer. DWG and DXF drops still import as before.
 
 ## Undisclosed Society HQ (decided 2026-11-27)
