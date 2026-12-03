@@ -9,7 +9,7 @@ after(async () => { await app?.stop(); });
 const shot = async (page, name) => { if (process.env.PLUMB_SHOTS) await page.screenshot({ path: `${process.env.PLUMB_SHOTS}/${name}.png` }); };
 
 test('the desk card: sample tasks, decisions, and tracing an invoice back', async () => {
-  const { page, errors } = await app.open();
+  const { page, errors } = await app.open({ features: { crew: true, projectSpace: true } });
   await page.click('[data-mode="project"]');
   assert.equal(await page.evaluate(() => plumb.mode), 'project');
   assert.match(await page.textContent('#project-space'), /Nothing is waiting on you/);

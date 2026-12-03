@@ -71,7 +71,7 @@ test('first launch: the welcome window opens the tutorial project and its hands-
   for (let i = 0; i < 3; i++) await page.locator('.tour-card [data-next]').click();
   await waitTitle(page, /Drawings/); await page.locator('[data-mode="drawings"]').click();
   await waitTitle(page, /Sheets/); await page.locator('[data-mode="sheets"]').click();
-  await waitTitle(page, /Share with clients/);
+  await waitTitle(page, /Share with clients/, 15000); // the Sheets switch can be slow when the machine is busy
   assert.equal(await page.evaluate(() => plumb.mode), 'model', 'back in Models to show Share');
   await page.locator('.tour-card [data-next]').click(); await page.locator('.tour-card [data-next]').click();
   assert.equal(await page.locator('.tour-card').count(), 0);

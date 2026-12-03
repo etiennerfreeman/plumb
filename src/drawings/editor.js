@@ -1,10 +1,11 @@
 // Drawings mode: 2D drafting on stacked sheets of trace with an AutoCAD-style command line.
 import * as G from './geom.js';
+import * as GR from './groups.js';
 import { fillViewSheet, fillImageSheet } from '../section.js';
 import { loadDS, saveDS, polarAngles, markerPath, SNAP_NAME, SNAPS, INCREMENTS, draftingDialog } from './dsettings.js';
 import { renderMarker, MARKER_DEFAULTS, LIGHTS, HABITS, TEXTURES, plantChar } from './marker.js';
 import { COMMANDS, BUILTINS, findCommand, notYet, suggestCommands } from './commands.js';
-import { renderCanvas, paintLists, viewXf, INK, drawingKey } from './render.js';
+import { renderCanvas, paintLists, paintImages, viewXf, INK, drawingKey } from './render.js';
 import { SCALES, scaleLabel } from '../sheets/doc.js';
 import { formatLength, parseLength, formatArea } from '../units.js';
 import { library, libItem, catOf, fieldsFor } from '../library.js';
@@ -37,7 +38,7 @@ const TOOLBAR = [
   ['Modify', [['MOVE', 'M', ic('<path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>')], ['COPY', 'CO', ic('<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>')], ['ROTATE', 'RO', ic('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>')], ['MIRROR', 'MI', ic('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6 3 18h6zM15 6l6 12h-6z"/>')], ['SCALE', 'SC', ic('<rect x="3.5" y="10.5" width="10" height="10"/><path d="m11 13 8-8M14 5h5v5"/>')], ['OFFSET', 'O', ic('<path d="M4 18 12 6l8 12"/><path d="M8 18l4-6 4 6" stroke-dasharray="2 2"/>')], ['TRIM', 'TR', ic('<path d="M4 12h6M14 12h6" /><path d="M12 4v16"/><path d="m8 8 8 8" stroke-width="1.2"/>')], ['EXTEND', 'EX', ic('<path d="M4 12h10" /><path d="M14 12h5" stroke-dasharray="2 2"/><path d="M20 4v16"/>')], ['FILLET', 'F', ic('<path d="M4 4v8a8 8 0 0 0 8 8h8"/>')], ['JOIN', 'J', ic('<path d="M3 17 10 10"/><path d="M14 10h7"/><circle cx="12" cy="10" r="1.6" fill="currentColor"/>')], ['ERASE', 'E', ic('<path d="m4.5 15.5 9-9 6 6-6.5 6.5H8z"/><path d="M13 19h7"/>')]]],
   ['Annotate', [['TEXT', 'T', ic('<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/>')], ['DIMLINEAR', 'DLI', ic('<path d="M4 7v10M20 7v10M4 12h16"/><path d="m6 14 3-4M15 14l3-4"/>')], ['DIMALIGNED', 'DAL', ic('<path d="M4 14 14 4M10 20 20 10"/><path d="M7 17 17 7"/>')], ['LEADER', 'LE', ic('<circle cx="5" cy="19" r="1.3" fill="currentColor"/><path d="M6 18 13 9h7"/>')]]],
   ['Landscape', [['PLANT', 'PT', ic('<circle cx="12" cy="12" r="8"/><path d="M12 12l5-3M12 12l-4-5M12 12l-2 6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>')]]],
-  ['Symbols', [['BLOCK', 'B', ic('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="4"/>')], ['INSERT', 'I', ic('<circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>')]]],
+  ['Symbols', [['GROUP', 'G', ic('<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="5" height="5"/><circle cx="15" cy="15" r="2.6"/>')], ['BLOCK', 'B', ic('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="4"/>')], ['INSERT', 'I', ic('<circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>')]]],
 ];
 
 export class Drawings {
@@ -60,6 +61,13 @@ export class Drawings {
   get pens() { return this.model.settings.pens || null; }
   plantLib() { return plantLib(this.model); }
   currentPlant() { return getPlant(this.model, this.dw.plant || 'acer-circinatum'); }
+  // the group being edited (double-clicked open), or null for the drawing itself
+  get ctx() { const d = this.dw; if (this.gctx && (!d || !GR.group(d, this.gctx))) this.gctx = null; return this.gctx || null; }
+  openGroup(g) { this.cancel(true); this.gctx = g; this.sel.clear(); const r = GR.group(this.dw, g); this.msg(`<Editing ${r?.name || 'group'}. Everything else is faded. Esc, or double-click outside it, closes it.>`); this.draw(); this.refreshPanels(); }
+  closeGroup() { const g = this.ctx; if (!g) return false; this.cancel(true); const r = GR.group(this.dw, g); this.gctx = r?.parent || null; this.sel = new Set(GR.members(this.dw, g).map((e) => e.id)); this.msg(`<Closed ${r?.name || 'group'}.>`); this.draw(); this.refreshPanels(); return true; }
+  // a click on e selects this (e alone, or the whole group it belongs to here)
+  unitIds(e) { return GR.unitIds(this.dw, e, this.ctx); }
+  loose(e) { return !GR.unitGroup(this.dw, e, this.ctx); }
   activeSheet() { const d = this.dw; return d.sheets.find((s) => s.id === d.active) || d.sheets[d.sheets.length - 1]; }
 
   // ---------- lifecycle ----------
@@ -77,7 +85,7 @@ export class Drawings {
   }
   exit() { this.cancel(true); this.closeTextEditor(); }
   refresh() { this.ensure(); for (const id of [...this.sel]) if (!this.dw.ents.find((e) => e.id === id)) this.sel.delete(id); this.refreshPanels(); this.draw(); }
-  setDrawing(id) { this.cancel(true); this.dwId = id; this.sel.clear(); this.zoomExtents(true); this.refreshPanels(); this.draw(); }
+  setDrawing(id) { this.cancel(true); this.dwId = id; this.gctx = null; this.sel.clear(); this.zoomExtents(true); this.refreshPanels(); this.draw(); }
 
   // ---------- view ----------
   resize() {
@@ -100,7 +108,7 @@ export class Drawings {
 
   // ---------- entities ----------
   add(e) {
-    e.id = G.eid(); if (!e.sheet) e.sheet = this.activeSheet().id;
+    e.id = G.eid(); if (!e.sheet) e.sheet = this.activeSheet().id; if (!e.grp && this.ctx) e.grp = this.ctx;
     // new line work takes the current pen and line type (By sheet when none is picked)
     const draws = LINEWORK.has(e.t);
     if (e.pen === undefined) e.pen = draws ? this.dw.curPen || null : null;
@@ -130,11 +138,13 @@ export class Drawings {
   // everything visible snaps and acts as a boundary; only the active (top-of-the-work) sheet is editable
   visibleEnts(editable = false) {
     const sh = new Map(this.dw.sheets.map((s) => [s.id, s])); const act = this.activeSheet().id;
-    return this.dw.ents.filter((e) => { const s = sh.get(e.sheet); return s && !s.hidden && (!editable || (e.sheet === act && !s.locked)); });
+    const ctx = editable ? this.ctx : null;
+    return this.dw.ents.filter((e) => { const s = sh.get(e.sheet); return s && !s.hidden && (!editable || (e.sheet === act && !s.locked && (!ctx || GR.entWithin(this.dw, e, ctx)))); });
   }
   cutters() { return this.visibleEnts().filter((e) => e.t !== 'plant' && e.t !== 'image').flatMap((e) => G.prims(e, this.syms)); }
   commit(label, fn) { if (!this.cur?.begun) { this.app.begin(label); if (this.cur) this.cur.begun = true; } fn(); this.changed(); }
   changed() {
+    GR.prune(this.dw);
     const def = [...this.model.defs.values()].find((d) => d.kind === 'drawing' && d.drawing === this.dw.id);
     if (def) { def.name = this.dw.name; this.model.touch(def); }
     this.ui.autosave(); this.draw(); clearTimeout(this._pt); this._pt = setTimeout(() => this.refreshPanels(), 60);
@@ -195,7 +205,7 @@ export class Drawings {
     PASTE: function* (ed) {
       const clip = ed.clip; if (!clip?.length) return; const b = G.bboxPts(clip.flatMap((e) => { const bb = G.entBox(e, ed.syms, ed.S); return [G.P(bb.x0, bb.y0)]; })); const base = G.P(b.x0, b.y0);
       const q = yield ed.reqPoint('Specify insertion point:', { preview: (q) => clip.map((e) => G.xform(e, G.mT(q.x - base.x, q.y - base.y))) });
-      if (!q || q.option) return; ed.commit('Paste', () => clip.forEach((e) => ed.add({ ...G.xform(e, G.mT(q.x - base.x, q.y - base.y)), id: undefined, sheet: undefined })));
+      if (!q || q.option) return; ed.commit('Paste', () => { const rg = GR.regrouper(ed.dw, ed.clipFrom?.dw || ed.dw, ed.ctx, ed.clipFrom?.ctx ?? null); clip.forEach((e) => ed.add({ ...rg(G.xform(e, G.mT(q.x - base.x, q.y - base.y))), id: undefined, sheet: undefined })); });
     },
   };
 
@@ -418,6 +428,7 @@ export class Drawings {
   // add (or with Shift remove) found objects, like AutoCAD
   // outside a command: a window or lasso replaces the selection; Shift adds to it, Option/Ctrl takes away
   applySelection(found, shift, alt) {
+    { const ids = new Set(found.flatMap((en) => this.unitIds(en))); found = this.dw.ents.filter((en) => ids.has(en.id)); }
     if (this.req?.kind === 'select') { if (shift) this.selBuf = this.selBuf.filter((id) => !found.some((f) => f.id === id)); else for (const en of found) if (!this.selBuf.includes(en.id)) this.selBuf.push(en.id); this.showPrompt(); return; }
     if (alt) found.forEach((en) => this.sel.delete(en.id)); else { if (!shift) this.sel.clear(); found.forEach((en) => this.sel.add(en.id)); }
     this.refreshPanels();
@@ -472,15 +483,15 @@ export class Drawings {
       this.down = { s, raw, t: performance.now() };
       const req = this.req;
       if (req?.kind === 'point') { const tr = this.computeTrack(raw); this.feed({ ...tr.p }); return; }
-      if (req?.kind === 'pick') { if (req.multi && this.box?.mode === 'click') { this.finishBox(raw, e.shiftKey, e.altKey || e.ctrlKey); this._eatUp = true; return; } const ent = this.hitEnt(raw, req.filter, req.anySheet); if (ent) this.feed({ ent, p: raw, shift: e.shiftKey }); else if (req.multi) this.startBox(raw, s); return; }
-      if (req?.kind === 'select') { if (this.box?.mode === 'click') { this.finishBox(raw, e.shiftKey, e.altKey || e.ctrlKey); this._eatUp = true; return; } const ent = this.hitEnt(raw); if (ent) { if (e.shiftKey) this.selBuf = this.selBuf.filter((id) => id !== ent.id); else if (!this.selBuf.includes(ent.id)) this.selBuf.push(ent.id); this.showPrompt(); this.draw(); } else this.startBox(raw, s); return; }
+      if (req?.kind === 'pick') { if (req.multi && this.box?.mode === 'click') { this.finishBox(raw, e.shiftKey, e.altKey || e.ctrlKey); this._eatUp = true; return; } const ent = this.hitEnt(raw, (x) => (!req.filter || req.filter(x)) && (req.anySheet || this.loose(x)), req.anySheet); if (ent) this.feed({ ent, p: raw, shift: e.shiftKey }); else if (req.multi) this.startBox(raw, s); return; }
+      if (req?.kind === 'select') { if (this.box?.mode === 'click') { this.finishBox(raw, e.shiftKey, e.altKey || e.ctrlKey); this._eatUp = true; return; } const ent = this.hitEnt(raw); if (ent) { const u = this.unitIds(ent); if (e.shiftKey) this.selBuf = this.selBuf.filter((id) => !u.includes(id)); else for (const id of u) if (!this.selBuf.includes(id)) this.selBuf.push(id); this.showPrompt(); this.draw(); } else this.startBox(raw, s); return; }
       if (this.cur) return;
       // second click of a window: finish it
       if (this.box?.mode === 'click') { this.finishBox(raw, e.shiftKey, e.altKey || e.ctrlKey); this._eatUp = true; return; }
       // idle: grips, selection, window
-      for (const id of this.sel) { const en = this.ent(id); if (!en) continue; for (const g of G.grips(en)) { const gs = this.toScreen(g.p); if (Math.abs(gs.x - s.x) < 6 && Math.abs(gs.y - s.y) < 6) { this.run('GRIP', { id, g }); this.gripDrag = { s }; return; } } }
+      for (const id of this.sel) { const en = this.ent(id); if (!en || !this.loose(en)) continue; for (const g of G.grips(en)) { const gs = this.toScreen(g.p); if (Math.abs(gs.x - s.x) < 6 && Math.abs(gs.y - s.y) < 6) { this.run('GRIP', { id, g }); this.gripDrag = { s }; return; } } }
       const ent = this.hitEnt(raw);
-      if (ent) { if (e.shiftKey) { if (this.sel.has(ent.id)) this.sel.delete(ent.id); else this.sel.add(ent.id); } else if (e.altKey || e.ctrlKey) this.sel.delete(ent.id); else { this.sel.clear(); this.sel.add(ent.id); } this.draw(); this.refreshPanels(); return; }
+      if (ent) { const u = this.unitIds(ent); if (e.shiftKey) { if (this.sel.has(ent.id)) u.forEach((id) => this.sel.delete(id)); else u.forEach((id) => this.sel.add(id)); } else if (e.altKey || e.ctrlKey) u.forEach((id) => this.sel.delete(id)); else { this.sel.clear(); u.forEach((id) => this.sel.add(id)); } this.draw(); this.refreshPanels(); return; }
       { // a click on a line from another sheet: say why it doesn't select
         const tol = 6 / this.v.z; const other = this.visibleEnts().find((x) => x.sheet !== this.activeSheet().id && G.boxHit(G.entBox(x, this.syms, this.S), raw, tol) && G.hitDist(x, raw, this.syms, this.S) < tol && x.t !== 'hatch');
         if (other) { const nm = this.dw.sheets.find((x) => x.id === other.sheet)?.name; const m = `That's on the “${nm}” sheet. Only the active sheet is editable; click “${nm}” in Trace sheets to work on it.`; if (this._lastHint !== m) { this.msg(m); this._lastHint = m; } }
@@ -516,6 +527,9 @@ export class Drawings {
     });
     c.addEventListener('dblclick', (e) => {
       if (this.cur) return; const s = pos(e); const ent = this.hitEnt(this.toWorld(s.x, s.y));
+      // a group: open it; outside the open group: close it
+      if (ent && !this.loose(ent)) { this.openGroup(GR.unitGroup(this.dw, ent, this.ctx)); return; }
+      if (!ent && this.ctx) { this.closeGroup(); return; }
       if (ent && (ent.t === 'text' || ent.t === 'leader' || ent.t === 'dim')) { this.sel.clear(); this.run('EDITTEXT', ent.id); }
     });
     c.addEventListener('wheel', (e) => {
@@ -533,7 +547,7 @@ export class Drawings {
       if (this.sugg && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); const n = this.sugg.items.length; this.sugg.i = (this.sugg.i + (k === 'ArrowDown' ? 1 : n - 1)) % n; this.paintSuggest(); return; }
       if (this.sugg && k === 'Tab') { e.preventDefault(); inp.value = this.sugg.items[this.sugg.i].name; this.updateSuggest(); return; }
       if (k === 'Enter' || (k === ' ' && kind !== 'string')) { e.preventDefault(); const v = inp.value; const sg = this.sugg; inp.value = ''; this.submit(v); if (this.sugg === sg) this.hideSuggest(); return; }
-      if (k === 'Escape') { e.preventDefault(); this.hideSuggest(); if (this.box) { this.box = null; this.msg('*Cancel*'); this.draw(); return; } if (inp.value) inp.value = ''; else if (this.cur) this.cancel(); else { this.sel.clear(); this.draw(); this.refreshPanels(); } return; }
+      if (k === 'Escape') { e.preventDefault(); this.hideSuggest(); if (this.box) { this.box = null; this.msg('*Cancel*'); this.draw(); return; } if (inp.value) inp.value = ''; else if (this.cur) this.cancel(); else if (!this.sel.size && this.ctx) this.closeGroup(); else { this.sel.clear(); this.draw(); this.refreshPanels(); } return; }
       if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); if (!this.typed.length) return; this.typedIdx = Math.max(0, Math.min(this.typed.length, this.typedIdx + (k === 'ArrowUp' ? -1 : 1))); inp.value = this.typed[this.typedIdx] || ''; return; }
       if ((k === 'Delete' || k === 'Backspace') && !inp.value && !this.cur && this.sel.size) { e.preventDefault(); this.run('ERASE'); return; }
       if (k === 'F3' || k === 'F8' || k === 'F10' || k === 'F11') { e.preventDefault(); this.toggle({ F3: 'osnap', F8: 'ortho', F10: 'polar', F11: 'otrack' }[k]); }
@@ -572,13 +586,13 @@ export class Drawings {
     if (mod) {
       const map = { z: () => (e.shiftKey ? this.app.redo() : this.app.undo()), y: () => this.app.redo(), s: () => this.ui.save(), o: () => this.ui.open(),
         a: () => { this.cancel(true); this.sel = new Set(this.visibleEnts(true).map((x) => x.id)); this.draw(); this.refreshPanels(); },
-        c: () => { this.clip = [...this.sel].map((id) => G.cloneEnt(this.ent(id))).filter(Boolean); if (this.clip.length) this.msg(`${this.clip.length} object(s) copied.`); },
+        c: () => { this.clip = [...this.sel].map((id) => G.cloneEnt(this.ent(id))).filter(Boolean); this.clipFrom = { dw: this.dw, ctx: this.ctx }; if (this.clip.length) this.msg(`${this.clip.length} object(s) copied.`); },
         v: () => this.run('PASTE') };
       if (map[k]) { e.preventDefault(); map[k](); }
       return;
     }
     if (['F3', 'F8', 'F10', 'F11'].includes(e.key)) { e.preventDefault(); this.toggle({ F3: 'osnap', F8: 'ortho', F10: 'polar', F11: 'otrack' }[e.key]); return; }
-    if (e.key === 'Escape') { if (this.ui.closeMenus()) return; if (this.box) { this.box = null; this.draw(); return; } if (this.cur) this.cancel(); else { this.sel.clear(); this.draw(); this.refreshPanels(); } return; }
+    if (e.key === 'Escape') { if (this.ui.closeMenus()) return; if (this.box) { this.box = null; this.draw(); return; } if (this.cur) this.cancel(); else if (!this.sel.size && this.ctx) this.closeGroup(); else { this.sel.clear(); this.draw(); this.refreshPanels(); } return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !this.cur && this.sel.size) { e.preventDefault(); this.run('ERASE'); return; }
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const v = this.input.value; this.input.value = ''; this.submit(v); this.hideSuggest(); return; }
     if (e.key.length === 1 && !e.altKey) { e.preventDefault(); this.input.focus(); this.input.value += e.key; this.updateSuggest(); }
@@ -646,18 +660,36 @@ export class Drawings {
     for (const k of ['shadow', 'loose', 'color']) { const inp = $('mk-' + k); inp.oninput = () => set(k, +inp.value, true); inp.onchange = () => set(k, +inp.value); }
   }
   draw() { if (this.app.mode !== 'drawings' || this._raf) return; this._raf = requestAnimationFrame(() => { this._raf = null; this._draw(); }); }
+  // groups: an open group stays sharp while everything else fades; groups get a dashed outline when selected
+  // (and the open group always), like Models
+  drawGroups(g, dw, v, X) {
+    if (!dw.groups?.length) return;
+    const ctx = this.ctx; const box = (ents) => { let b = null; for (const e of ents) { const q = G.entBox(e, this.syms, this.S); if (!isFinite(q.x0)) continue; b = b ? { x0: Math.min(b.x0, q.x0), y0: Math.min(b.y0, q.y0), x1: Math.max(b.x1, q.x1), y1: Math.max(b.y1, q.y1) } : { ...q }; } return b; };
+    const outline = (b, color, dash, label) => { if (!b) return; const a = this.toScreen(G.P(b.x0, b.y1)), c = this.toScreen(G.P(b.x1, b.y0)); const pad = 6; g.save(); g.strokeStyle = color; g.lineWidth = 1.2; g.setLineDash(dash); g.strokeRect(a.x - pad, a.y - pad, c.x - a.x + pad * 2, c.y - a.y + pad * 2); g.setLineDash([]); if (label) { g.font = '600 11px system-ui, sans-serif'; g.fillStyle = color; g.fillText(label, a.x - pad, a.y - pad - 5); } g.restore(); };
+    if (ctx) {
+      const sheets = new Map(dw.sheets.map((s) => [s.id, s])); const vis = dw.sheets.filter((s) => !s.hidden);
+      const tint = (G.TINTS.find((t) => t.id === vis[0]?.tint) || G.TINTS.find((t) => t.id === 'white')).c;
+      g.save(); g.globalAlpha = 0.62; g.fillStyle = tint; g.fillRect(0, 0, v.W, v.H); g.restore();
+      const inside = dw.ents.filter((e) => GR.entWithin(dw, e, ctx) && sheets.get(e.sheet) && !sheets.get(e.sheet).hidden);
+      const L = G.drawList({ sheets: dw.sheets, ents: inside }, this.syms, this.S); if (L.images?.length) paintImages(g, L.images, X, v.z); paintLists(g, L, X, v, this.S, this.pens, INK);
+      outline(box(inside), '#8a6d1f', [5, 4], GR.group(dw, ctx)?.name);
+    }
+    // selected groups (the child groups of the open one)
+    const seen = new Set(); for (const id of this.sel) { const e = this.ent(id); const u = e && GR.unitGroup(dw, e, ctx); if (u && !seen.has(u)) { seen.add(u); outline(box(GR.members(dw, u)), ACCENT, [4, 3], seen.size === 1 && this.sel.size ? GR.group(dw, u)?.name : null); } }
+  }
   _draw() {
     const g = this.g, v = this.v, dpr = this.dpr || 1; g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const dw = this.dw; if (!dw) return;
     if (this.preview === 'marker') this.drawMarker(g, dw, v, dpr); else renderCanvas(g, dw, this.syms, v, this.S, this.pens, {});
     const X = viewXf(v);
+    if (this.preview !== 'marker') this.drawGroups(g, dw, v, X);
     // origin marker
     const o = this.toScreen(G.P(0, 0)); g.lineWidth = 1; g.strokeStyle = '#c6453a'; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(o.x + 26, o.y); g.stroke(); g.strokeStyle = '#2f8f45'; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(o.x, o.y - 26); g.stroke();
     // highlighted entities
     const hl = new Set([...this.sel, ...this.selBuf, ...this.highlight]); if (this.picking() && this.raw && !this.box) { const h = this.hitEnt(this.raw, this.req.filter, this.req.anySheet); if (h) hl.add(h.id); }
     if (hl.size) { const L = G.drawList({ sheets: dw.sheets, ents: dw.ents.filter((e) => hl.has(e.id)) }, this.syms, this.S); g.globalAlpha = 0.9; paintLists(g, L, X, v, this.S, this.pens, ACCENT); g.globalAlpha = 1; }
     // grips
-    if (!this.cur) { g.fillStyle = ACCENT; for (const id of this.sel) { const e = this.ent(id); if (!e) continue; for (const gp of G.grips(e)) { const s = this.toScreen(gp.p); g.fillRect(s.x - 4, s.y - 4, 8, 8); } } }
+    if (!this.cur) { g.fillStyle = ACCENT; for (const id of this.sel) { const e = this.ent(id); if (!e || !this.loose(e)) continue; for (const gp of G.grips(e)) { const s = this.toScreen(gp.p); g.fillRect(s.x - 4, s.y - 4, 8, 8); } } }
     // command preview
     const tr = this.track; const req = this.req;
     // a prompt that shows what it will make (updated as you type)
@@ -732,12 +764,18 @@ export class Drawings {
   row(k, v) { return `<span class="k">${k}</span>${v}`; }
   // right-click on something: the common edits, plus Divide for lines and curves
   entityMenu(ev, ent, raw) {
-    if (!this.sel.has(ent.id)) { this.sel.clear(); this.sel.add(ent.id); this.draw(); this.refreshPanels(); }
+    if (!this.sel.has(ent.id)) { this.sel = new Set(this.unitIds(ent)); this.draw(); this.refreshPanels(); }
     const go = (cmd) => () => { if (cmd === 'DIVIDE') { this.sel = new Set([ent.id]); this.ctxPoint = raw; } this.run(cmd); this.input.focus(); };
-    const div = ['line', 'pline', 'arc', 'circle'].includes(ent.t) && this.sel.size === 1;
+    const div = ['line', 'pline', 'arc', 'circle'].includes(ent.t) && this.sel.size === 1 && this.loose(ent);
     // an image here, even under other line work
+    const grpHere = GR.unitGroup(this.dw, ent, this.ctx);
+    const grpItems = [
+      ...(grpHere ? [{ label: 'Edit group', run: () => this.openGroup(grpHere) }, { label: 'Ungroup', run: () => { this.sel = new Set(this.unitIds(ent)); this.run('UNGROUP'); } }] : []),
+      ...(this.sel.size > 1 || !grpHere ? [{ label: 'Make group', key: 'G', run: () => this.run('GROUP') }] : []),
+      ...(this.ctx ? [{ label: 'Close group', key: 'Esc', run: () => this.closeGroup() }] : []), '-'];
     const img = ent.t === 'image' ? ent : this.visibleEnts().filter((e) => e.t === 'image' && G.polyContains(G.imgCorners(e), raw)).at(-1);
     this.ui.menu(ev.clientX, ev.clientY, [
+      ...grpItems,
       ...(img ? [{ label: 'Scale image…', run: () => { this.sel = new Set([img.id]); this.pickfirst = [img]; this.run('SCALEIMAGE'); this.input.focus(); } }, '-'] : []),
       ...(div ? [{ label: 'Divide…', run: go('DIVIDE') }, '-'] : []),
       { label: 'Move', key: 'M', run: go('MOVE') }, { label: 'Copy', key: 'CO', run: go('COPY') }, { label: 'Rotate', key: 'RO', run: go('ROTATE') }, { label: 'Scale', key: 'SC', run: go('SCALE') },
@@ -1005,6 +1043,9 @@ export class Drawings {
       if (nA) facts.push([`Total area (${nA} shape${nA > 1 ? 's' : ''})`, formatArea(area)]);
       const plants = ents.filter((e) => e.t === 'plant'); if (plants.length) { const kinds = new Set(plants.map((p) => p.plant)); facts.push(['Plants', `${plants.length} (${kinds.size} kind${kinds.size > 1 ? 's' : ''})`]); }
     }
+    // one group selected: its name (renamable), and ways in and apart
+    const us = GR.units(dw, ents, this.ctx); const oneGroup = us.length === 1 && us[0].group ? GR.group(dw, us[0].group) : null;
+    if (oneGroup) { $('dsec-props-title').textContent = 'Group'; facts.unshift(['Objects', String(ents.length)]); }
     const tags = (() => { const lists = ents.map((e) => e.tags || []); return lists[0].filter((t) => lists.every((l) => l.includes(t))); })();
     const notes = same('notes');
     const penMM = (id) => `${this.penMM(id)} mm`;
@@ -1022,7 +1063,13 @@ export class Drawings {
     h += `</div><textarea id="p-notes" rows="2" placeholder="${notes === '__mixed' ? 'Different notes on each — typing replaces them all' : 'Notes'}">${notes && notes !== '__mixed' ? esc(notes) : ''}</textarea>`;
     const ins = ents.length === 1 && ents[0].t === 'insert' ? this.syms[ents[0].sym] : null; const plantOne = ents.length === 1 && ents[0].t === 'plant';
     h += `<div class="row">${ins?.lib && libItem(ins.lib) ? '<button class="btn" id="p-details">Details…</button>' : ''}${plantOne ? '<button class="btn" id="p-pdetails">Plant details…</button>' : ''}${ents.length > 1 && tags.length === 0 ? '' : ''}<button class="btn" id="p-similar" title="Select every object like this on visible sheets">Select similar</button><button class="btn" id="p-front">To top of sheet</button><button class="btn" id="p-del">Erase</button></div>`;
+    if (oneGroup) h = `<div class="kv">${this.row('Name', `<input type="text" id="p-gname" value="${esc(oneGroup.name)}">`)}</div><div class="row" style="gap:6px;margin:4px 0 10px"><button class="btn" id="p-gedit">Edit group</button><button class="btn" id="p-gun">Ungroup</button></div>` + h;
     el.innerHTML = h;
+    if (oneGroup) {
+      const nm = $('p-gname'); nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') nm.blur(); };
+      nm.onchange = () => { const v = nm.value.trim(); if (!v) return; this.app.begin('Rename group'); oneGroup.name = v; this.changed(); this.draw(); };
+      $('p-gedit').onclick = () => this.openGroup(oneGroup.id); $('p-gun').onclick = () => this.run('UNGROUP');
+    }
     const set = (label, fn) => { this.app.begin(label); for (const e of ents) fn(e); this.changed(); };
     $('p-sheet').onchange = (e) => { const to = e.target.value; const nm = dw.sheets.find((x) => x.id === to)?.name; const n = this.sel.size; set('Move to sheet', (x) => { x.sheet = to; }); if (to !== this.activeSheet().id) { this.sel.clear(); this.msg(`${n} object(s) moved to “${nm}”.`); this.draw(); this.refreshPanels(); } };
     $('p-pen').onchange = (e) => set('Pen', (x) => { x.pen = e.target.value || null; });

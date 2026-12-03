@@ -37,7 +37,7 @@ async function stubCrew(page, opts = {}) {
 const send = async (page, text) => { await page.fill('.crew-compose textarea', text); await page.keyboard.press('Enter'); };
 
 test('talk with a crew member: their reply, its thinking, its cost; it’s kept for next time', async () => {
-  const { page, errors } = await app.open(); await stubCrew(page);
+  const { page, errors } = await app.open({ features: { crew: true, projectSpace: true } }); await stubCrew(page);
   await page.click('[data-cmd="crew"]'); await page.waitForSelector('.crew-win');
   assert.equal(await page.locator('.crew-side .crew-item').count() >= 9, true, 'Floor, seven members and Activity');
   await page.click('[data-view="dm:dev-plumb"]');
@@ -67,7 +67,7 @@ test('talk with a crew member: their reply, its thinking, its cost; it’s kept 
 });
 
 test('on the Floor the COO answers and checks with another member; that exchange is readable and logged', async () => {
-  const { page, errors } = await app.open(); await stubCrew(page);
+  const { page, errors } = await app.open({ features: { crew: true, projectSpace: true } }); await stubCrew(page);
   await page.click('[data-cmd="crew"]');
   await send(page, 'What does moving to rooms mean for the file format?');
   await page.waitForFunction(() => [...document.querySelectorAll('.crew-msg:not(.me) .crew-text')].some((x) => /Checked with Dev Plumb/.test(x.textContent)), null, { timeout: 15000 });
@@ -96,7 +96,7 @@ test('on the Floor the COO answers and checks with another member; that exchange
 });
 
 test('limits: 3 questions per exchange, the daily budget, the crew’s own share, and pause', async () => {
-  const { page } = await app.open(); await stubCrew(page, { greedy: true });
+  const { page } = await app.open({ features: { crew: true, projectSpace: true } }); await stubCrew(page, { greedy: true });
   await page.click('[data-cmd="crew"]');
   await send(page, 'Plan the file format work');
   await page.waitForFunction(() => window.__sent.some((b) => b.messages.at(-1).content?.[0]?.is_error), null, { timeout: 20000 });
@@ -121,7 +121,7 @@ test('limits: 3 questions per exchange, the daily budget, the crew’s own share
 });
 
 test('own time: a member checks in on their own; it goes to the activity log, on the crew’s share', async () => {
-  const { page } = await app.open(); await stubCrew(page);
+  const { page } = await app.open({ features: { crew: true, projectSpace: true } }); await stubCrew(page);
   await page.evaluate(async () => {
     window.__plumbCrewTransport = async () => ({ ok: true, body: { usage: { input_tokens: 2000, output_tokens: 50 }, content: [{ type: 'text', text: 'PASS' }] } });
     await plumb.crewRoom.ownTime();
@@ -134,7 +134,7 @@ test('own time: a member checks in on their own; it goes to the activity log, on
 });
 
 test('a reply that hangs can be stopped or times out, your messages never wait behind the crew’s own talk, and quick messages get one answer', async () => {
-  const { page, errors } = await app.open();
+  const { page, errors } = await app.open({ features: { crew: true, projectSpace: true } });
   await page.evaluate(() => {
     window.__sent = []; window.__hang = true;
     // the crew's own-time call and (while __hang) every call to the COO never answer
@@ -175,7 +175,7 @@ test('a reply that hangs can be stopped or times out, your messages never wait b
 });
 
 test('Settings opens on top of the Crew window and its changes apply', async () => {
-  const { page } = await app.open();
+  const { page } = await app.open({ features: { crew: true, projectSpace: true } });
   await page.click('[data-cmd="crew"]'); await page.click('#crew-settings');
   await page.waitForSelector('.crew-settings');
   // it's the topmost thing where it sits, so it can be clicked

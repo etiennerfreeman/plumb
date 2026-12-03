@@ -21,6 +21,7 @@ import { openEstimate } from './estimateUI.js';
 import { renderProject, addSamplesToDesk } from './studio/desk.js';
 import { welcome, playIntro, openTutorial } from './onboarding.js';
 import { openCrew } from './studio/crewRoomUI.js';
+import { FEATURES } from './features.js';
 import { dropImages, isImage } from './imagedrop.js';
 import { exportOBJ, exportSTL, exportGLB, exportPNG, deliver, native } from './io.js';
 
@@ -81,6 +82,9 @@ export class UI {
     // the side panels, folded away or not, as they were last time (the same in every space)
     this.panels = (() => { try { return { left: true, right: true, ...JSON.parse(localStorage.getItem('plumb-panels') || '{}') }; } catch (e) { return { left: true, right: true }; } })();
     this.showPanels();
+    // switched-off parts (features.js): their buttons go, their code stays
+    if (!FEATURES.projectSpace) document.querySelectorAll('[data-mode="project"]').forEach((b) => b.remove());
+    if (!FEATURES.crew) document.querySelectorAll('[data-cmd="crew"]').forEach((b) => b.remove());
     document.querySelector('.view-corner').addEventListener('click', (e) => { const b = e.target.closest('[data-cmd]'); if (b) this.cmd(b.dataset.cmd, b); });
     $('ctx-close').addEventListener('click', () => (app.dwEdit ? app.exitDrawing() : app.exitContext()));
     const vi = $('vcb-input');
@@ -257,7 +261,7 @@ export class UI {
     else if (c === 'extents') app.view.zoomExtents();
     else if (c === 'estimate') this.openEstimate();
     else if (c === 'share') app.sharing?.open();
-    else if (c === 'crew') openCrew(this);
+    else if (c === 'crew') { if (FEATURES.crew) openCrew(this); }
     else if (c === 'v-hide') app.hideSelection();
     else if (c === 'v-showall') app.unhideAll();
     else if (c === 'view-to-drawing') this.viewToDrawing();
@@ -577,6 +581,7 @@ export class UI {
   }
 
   setMode(m, arg) {
+    if (m === 'project' && !FEATURES.projectSpace) m = 'model'; // switched off for now (features.js)
     const app = this.app; if (app.mode === m) return;
     if (app.tool.busy) app.tool.cancel();
     this.closeMenus();

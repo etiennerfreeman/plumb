@@ -1,5 +1,6 @@
 // AutoCAD-style commands as generators. Each `yield` asks the editor for input (a point, a selection, a value...).
 import * as G from './geom.js';
+import * as GR from './groups.js';
 import { formatLength, parseLength } from '../units.js';
 import { MeshData } from '../mesh.js';
 import * as THREE from 'three';
@@ -210,10 +211,10 @@ export function* COPY(ed) {
       const n = yield ed.reqValue('Enter number of items to array:', { int: true }); if (!n || n < 2) continue;
       const q2 = yield ed.reqPoint('Specify second point (spacing):', { base: r.base, preview: (p) => { const out = []; for (let i = 1; i < n; i++) out.push(...r.sel.map((e) => G.xform(e, G.mT((p.x - r.base.x) * i, (p.y - r.base.y) * i)))); return out; } });
       if (!q2 || q2.option) break;
-      ed.commit('Copy', () => { for (let i = 1; i < n; i++) r.sel.forEach((e) => ed.add({ ...G.xform(e, G.mT((q2.x - r.base.x) * i, (q2.y - r.base.y) * i)), id: undefined })); });
+      ed.commit('Copy', () => { for (let i = 1; i < n; i++) { const rg = GR.regrouper(ed.dw, ed.dw, ed.ctx); r.sel.forEach((e) => ed.add({ ...rg(G.xform(e, G.mT((q2.x - r.base.x) * i, (q2.y - r.base.y) * i))), id: undefined })); } });
       break;
     }
-    ed.commit('Copy', () => r.sel.forEach((e) => ed.add({ ...G.xform(e, G.mT(q.x - r.base.x, q.y - r.base.y)), id: undefined }))); last = q;
+    ed.commit('Copy', () => { const rg = GR.regrouper(ed.dw, ed.dw, ed.ctx); r.sel.forEach((e) => ed.add({ ...rg(G.xform(e, G.mT(q.x - r.base.x, q.y - r.base.y))), id: undefined })); }); last = q;
   }
   ed.highlight = [];
 }
@@ -228,7 +229,7 @@ export function* ROTATE(ed) {
     }
     const ang = q.value != null ? (q.value * Math.PI) / 180 - ref : angOf(sub(q, r.base)) - ref;
     const m = G.mR(ang, r.base.x, r.base.y);
-    ed.commit('Rotate', () => r.sel.forEach((e) => (copy ? ed.add({ ...G.xform(e, m), id: undefined }) : ed.replace(e, G.xform(e, m))))); break;
+    ed.commit('Rotate', () => { const rg = GR.regrouper(ed.dw, ed.dw, ed.ctx); r.sel.forEach((e) => (copy ? ed.add({ ...rg(G.xform(e, m)), id: undefined }) : ed.replace(e, G.xform(e, m)))); }); break;
   }
   ed.highlight = [];
 }
@@ -246,7 +247,7 @@ export function* SCALE(ed) {
       if (!n || n.option) break; k = (n.value != null ? n.value : dist(n, r.base)) / L;
     }
     if (!(k > 0)) break;
-    const m = G.mS(k, r.base.x, r.base.y); ed.commit('Scale', () => r.sel.forEach((e) => (copy ? ed.add({ ...G.xform(e, m), id: undefined }) : ed.replace(e, G.xform(e, m))))); break;
+    const m = G.mS(k, r.base.x, r.base.y); ed.commit('Scale', () => { const rg = GR.regrouper(ed.dw, ed.dw, ed.ctx); r.sel.forEach((e) => (copy ? ed.add({ ...rg(G.xform(e, m)), id: undefined }) : ed.replace(e, G.xform(e, m)))); }); break;
   }
   ed.highlight = [];
 }
@@ -271,7 +272,7 @@ export function* MIRROR(ed) {
   const b = yield ed.reqPoint('Specify second point of mirror line:', { base: a, preview: (q) => (dist(q, a) > 1e-9 ? sel.map((e) => G.xform(e, G.mMirror(a, q))) : []) }); if (!b || b.option) { ed.highlight = []; return; }
   const k = yield ed.reqPoint('Erase source objects? [Yes/No] <No>:', { options: ['Yes', 'No'], noPoint: true });
   const m = G.mMirror(a, b); ed.highlight = [];
-  ed.commit('Mirror', () => { for (const e of sel) { if (k && k.option === 'Yes') ed.replace(e, G.xform(e, m)); else ed.add({ ...G.xform(e, m), id: undefined }); } });
+  ed.commit('Mirror', () => { const rg = GR.regrouper(ed.dw, ed.dw, ed.ctx); for (const e of sel) { if (k && k.option === 'Yes') ed.replace(e, G.xform(e, m)); else ed.add({ ...rg(G.xform(e, m)), id: undefined }); } });
 }
 export function* OFFSET(ed) {
   let d = ed.mem.offset;
@@ -416,16 +417,31 @@ export function* FILLET(ed) {
     return;
   }
 }
+// groups, like Models: pieces that select and move as one; double-click one to edit inside it
+export function* GROUP(ed) {
+  const sel = yield* selection(ed, 'Select objects to group:'); if (!sel.length) return;
+  let g; ed.commit('Make group', () => { g = GR.makeGroup(ed.dw, sel, ed.ctx); });
+  ed.sel = new Set(GR.members(ed.dw, g.id).map((e) => e.id)); ed.msg(`${g.name} made from ${sel.length} object${sel.length > 1 ? 's' : ''}. Double-click it to edit inside.`);
+}
+export function* UNGROUP(ed) {
+  const sel = yield* selection(ed, 'Select groups to take apart:');
+  const groups = GR.units(ed.dw, sel, ed.ctx).filter((u) => u.group).map((u) => u.group);
+  if (!groups.length) { ed.msg('No groups selected.'); return; }
+  let freed = []; ed.commit('Ungroup', () => { for (const g of groups) freed.push(...GR.ungroup(ed.dw, g)); });
+  ed.sel = new Set(freed.map((e) => e.id)); ed.msg(`${groups.length} group${groups.length > 1 ? 's' : ''} taken apart.`);
+}
 export function* ERASE(ed) { const sel = yield* selection(ed); if (sel.length) ed.commit('Erase', () => sel.forEach((e) => ed.remove(e))); }
 export function* EXPLODE(ed) {
   const sel = yield* selection(ed); let n = 0;
+  const groups = GR.units(ed.dw, sel, ed.ctx).filter((u) => u.group).map((u) => u.group);
+  if (groups.length) { ed.commit('Ungroup', () => groups.forEach((g) => GR.ungroup(ed.dw, g))); ed.msg(`${groups.length} group${groups.length > 1 ? 's' : ''} taken apart.`); return; }
   ed.commit('Explode', () => {
     for (const e of sel) {
       if (e.t === 'insert') { const s = ed.syms[e.sym]; if (!s) continue; ed.remove(e); for (const se of s.ents) ed.add({ ...G.xform(se, e.m), id: undefined, sheet: e.sheet, pen: se.pen || e.pen, lt: se.lt || e.lt }); n++; }
       else if (e.t === 'pline') { ed.remove(e); G.prims(e, ed.syms).forEach((p) => ed.add({ t: 'line', a: p.a, b: p.b, sheet: e.sheet, pen: e.pen, lt: e.lt })); n++; }
     }
   });
-  ed.msg(n ? `${n} object${n > 1 ? 's' : ''} exploded.` : 'Only symbols and polylines can be exploded.');
+  ed.msg(n ? `${n} object${n > 1 ? 's' : ''} exploded.` : 'Only groups, symbols and polylines can be exploded.');
 }
 export function* JOIN(ed) {
   const sel = yield* selection(ed, 'Select source object or multiple objects to join at once:'); if (!sel.length) return;
@@ -709,7 +725,7 @@ export const COMMANDS = {
   MOVE: { fn: MOVE, alias: ['M'], label: 'Move' }, COPY: { fn: COPY, alias: ['CO', 'CP', 'ARRAY', 'AR', 'ARRAYRECT', 'ARRAYPATH'], label: 'Copy' }, ROTATE: { fn: ROTATE, alias: ['RO'], label: 'Rotate' },
   SCALE: { fn: SCALE, alias: ['SC'], label: 'Scale' }, SCALEIMAGE: { fn: SCALEIMAGE, alias: ['SCI'], label: 'Scale image' }, MIRROR: { fn: MIRROR, alias: ['MI'], label: 'Mirror' }, OFFSET: { fn: OFFSET, alias: ['O'], label: 'Offset' },
   TRIM: { fn: TRIM, alias: ['TR'], label: 'Trim' }, EXTEND: { fn: EXTEND, alias: ['EX'], label: 'Extend' }, FILLET: { fn: FILLET, alias: ['F'], label: 'Fillet' },
-  ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
+  ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, GROUP: { fn: GROUP, alias: ['G'], label: 'Group' }, UNGROUP: { fn: UNGROUP, alias: ['UG'], label: 'Ungroup' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
   DIST: { fn: DIST, alias: ['DI', 'DISTANCE', 'MEASURE', 'MEA', 'MEASUREGEOM'], label: 'Measure distance' },
   AREA: { fn: AREA, alias: ['AA'], label: 'Measure area' }, ID: { fn: ID, alias: [], label: 'Point coordinates' },
   TEXT: { fn: TEXT, alias: ['T', 'DT', 'MT', 'MTEXT', 'DTEXT'], label: 'Text' }, DIMLINEAR: { fn: DIMLINEAR, alias: ['DLI', 'DIM', 'DIMENSION', 'DIMHOR', 'DIMVER'], label: 'Linear dimension' },

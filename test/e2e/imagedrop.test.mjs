@@ -177,3 +177,18 @@ test('a project double-clicked in Finder opens (asking first when the open one i
   assert.match(await page.evaluate(() => document.body.innerText), /permission denied/);
   assert.deepEqual(errors, []);
 });
+
+test('Project and Crew are switched off for now: no buttons, no way in, and the crew doesn’t run', async () => {
+  const { page, errors } = await app.open();
+  const r = await page.evaluate(() => ({
+    project: document.querySelectorAll('[data-mode="project"]').length, crew: document.querySelectorAll('[data-cmd="crew"]').length,
+    modes: [...document.querySelectorAll('[data-mode]')].map((b) => b.textContent.trim()),
+  }));
+  assert.equal(r.project, 0); assert.equal(r.crew, 0); assert.deepEqual(r.modes, ['Drawings', 'Models', 'Sheets']);
+  await page.evaluate(() => plumb.ui.setMode('project')); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => plumb.mode), 'model', 'asking for the Project space lands in Models');
+  await page.evaluate(() => plumb.ui.cmd?.('crew')); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => !!document.querySelector('.crew-window, .crew-back')), false, 'no Crew window');
+  assert.equal(await page.evaluate(() => !!plumb.crewRoom), false, 'the crew runtime never started');
+  assert.deepEqual(errors, []);
+});

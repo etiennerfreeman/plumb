@@ -19,6 +19,12 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
 - Changes to `electron/` (main.js, preload.js, crew.js) must be copied into `Plumb.app/Contents/Resources/app/`, then the app quit and reopened. Plumb.app runs Electron 33.
 - Web artifact: https://claude.ai/artifact/BGPA3zgtCsv9Ym4GEjjLRA
 
+## Groups in Drawings (added 2026-12-03)
+- Like Models: a group selects, moves, copies and erases as one. Double-click it to edit inside; everything else fades and can't be picked (it still snaps). Esc or a double-click on empty space closes it. Groups can hold groups.
+- Made with GROUP (G, a toolbar button under Symbols, or the right-click menu). Taken apart with UNGROUP (UG), EXPLODE (X) or the right-click menu. A selected group shows as "Group" in Entity Info, where it can be renamed.
+- Storage (src/drawings/groups.js): entities stay in the drawing's flat list, so drawing, snapping, placing in models, sheets and estimates work unchanged. A grouped entity carries `grp` (its innermost group); `dw.groups` holds `{ id, name, parent }`. There is no format bump: older Plumb ignores both fields and shows the pieces ungrouped.
+- `ed.ctx` is the open group. `visibleEnts(true)` (what's editable) is limited to it. A click selects whole "units" (`GR.unitIds`). Grips and pick-one commands (TRIM, OFFSET, FILLET…) only reach loose pieces at the current level. New entities join the open group (`ed.add`). Copies (COPY, ROTATE/SCALE copy, MIRROR, paste) get new groups through `GR.regrouper`. Empty groups are pruned in `changed()`.
+
 ## Opening files from Finder (added 2026-12-01)
 - Plumb.app's Info.plist declares the `.plumb` type (`com.etienne.plumb.project`, Plumb as owner), added by `tools/mac/add-document-type.py <Plumb.app>`. Run it again whenever Plumb.app is rebuilt or replaced (the original is kept as `Info.plist.orig`).
 - macOS sends double-clicked files to `app.on('open-file')` in electron/main.js, possibly before the window exists. They queue until the page calls `plumbNative.onOpenFile` (preload), which listens and sends `openFileListening`. The page opens them with `ui.openFromFinder`, asking first if the open project is unsaved or has changes since it was last saved (judged by the undo history).
@@ -74,6 +80,9 @@ Changes to the Nov 19 decisions below:
 - **#4 (floor last):** reversed. The floor prototype comes now (company decision log, 2026-11-25).
 - **#5 (home screen):** the app always opens onto the Studio. Plumb is reached from a project room.
 - **The Stage 3 plan** below is replaced by the plan in this section. Its rooms (Survey Room, Books, etc.) were for the in-app landscape crew, whose place on the floor is still an open question.
+
+## Switched off for now (2026-12-02)
+The Founder asked to remove the Project and Crew buttons and keep the code, to revisit later. `src/features.js` holds the switches (`projectSpace`, `crew`, both off). While off: the Project tab and the Crew button are removed at start, asking for the Project space opens Models, and the crew runtime never starts (no own-time talk, nothing spent). Tests switch them on with `app.open({ features: { crew: true, projectSpace: true } })`, so that code stays tested. To bring one back, set its line in features.js to `true`.
 
 ## The Crew window (built 2026-11-30)
 Asked for by the Founder: talk with every company crew member now, before the floor is designed. Built by the Software Developer – Plumb at the Founder's request (the crew runtime is the Studio developer's area; this follows their written positions). Founder's calls: the crew may talk among themselves freely; $5 a day in all, of which $2 for conversations the crew starts on its own; runs while Plumb is running (optionally in the menu bar with the window closed), not when Plumb is quit.

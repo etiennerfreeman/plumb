@@ -9,7 +9,7 @@ after(async () => { await app?.stop(); });
 const shot = async (page, name) => { if (process.env.PLUMB_SHOTS) await page.screenshot({ path: `${process.env.PLUMB_SHOTS}/${name}.png` }); };
 
 test('ask the Site Analyst for a site brief, send it back, approve it', async () => {
-  const { page, errors } = await app.open();
+  const { page, errors } = await app.open({ features: { crew: true, projectSpace: true } });
   await page.evaluate(() => {
     plumb.model.settings.site = { name: 'Keizer', lat: 44.9901, lon: -123.0262, zone: '8b', tz: -8, dst: true, north: 0 };
     window.__sent = [];
@@ -73,7 +73,7 @@ test('ask the Site Analyst for a site brief, send it back, approve it', async ()
 });
 
 test('a failed call is reported, and the job can be run again', async () => {
-  const { page, errors } = await app.open();
+  const { page, errors } = await app.open({ features: { crew: true, projectSpace: true } });
   await page.evaluate(() => { window.__plumbCrewTransport = async () => ({ ok: false, status: 401, error: 'invalid x-api-key' }); });
   await page.click('[data-mode="project"]');
   await page.waitForSelector('#ps-ask-brief'); await page.click('#ps-ask-brief');

@@ -36,6 +36,8 @@ export async function startApp() {
     await page.goto(`http://127.0.0.1:${port}/test/__blank__`);
     // fresh storage, but past the first-run welcome and the share-link name prompt and tour (tested on their own)
     await page.evaluate((first) => { try { localStorage.clear(); if (!first) { localStorage.setItem('plumb-welcomed', '1'); localStorage.setItem('plumb-viewer-onboarded', '1'); localStorage.setItem('plumb-viewer-name', 'Tester'); } } catch (e) { /* ignore */ } }, !!opts.firstRun);
+    // parts switched off in the app (src/features.js) can be switched on for their own tests: open({ features: { crew: true } })
+    if (opts.features) await page.addInitScript((f) => { window.PLUMB_FEATURES = f; }, opts.features);
     await page.goto(`http://127.0.0.1:${port}/test/index.html`);
     await page.waitForFunction(() => window.plumb && window.plumb.view && window.plumb.sheets && window.plumb.drawings, null, { timeout: 30000 });
     await page.waitForTimeout(600);

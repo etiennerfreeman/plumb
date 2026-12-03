@@ -240,7 +240,7 @@ export async function bootViewer(app, ui, params) {
       <div class="kv"><span class="k">Your name</span><input type="text" id="cm-name" value="${esc(name)}" placeholder="So the designer knows who wrote it"></div>
       <div class="row" style="justify-content:flex-end"><button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Post comment</button></div>`, (m, close) => {
       m.querySelectorAll('input,textarea').forEach((i) => i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) m.querySelector('[data-ok]').click(); }));
-      m.querySelector('[data-x]').onclick = close; setTimeout(() => m.querySelector('#cm-body').focus(), 30);
+      m.querySelector('[data-x]').onclick = close; setTimeout(() => { if (!m.contains(document.activeElement) || document.activeElement === m) m.querySelector('#cm-body').focus(); }, 30); // never pulls focus away from a box being typed in
       m.querySelector('[data-ok]').onclick = async () => {
         const body = m.querySelector('#cm-body').value.trim(); const author = m.querySelector('#cm-name').value.trim(); if (!body) return;
         lsSet(VIEWER_NAME_KEY, author); v.room?.announce();
