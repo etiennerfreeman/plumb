@@ -1,7 +1,7 @@
 // Share button (owner) and the read-and-comment viewer a share link opens.
 import { units } from './units.js';
 import { FORMAT } from './fileformat.js';
-import { shareConfig, saveShareConfig, shareReady, backendFor, createShare, editKeyFor, shareLink, sharePayload, viewerToken, tokenHash } from './share.js';
+import { shareConfig, saveShareConfig, shareReady, backendFor, createShare, editKeyFor, shareLink, sharePayload, viewerToken, tokenHash, keepSharingAwake } from './share.js';
 import { Room, Notices, flyToComment, lsGet, lsSet, OWNER_NAME_KEY, VIEWER_NAME_KEY } from './room.js';
 import { viewerOnboarding, viewerHelp } from './onboarding.js';
 
@@ -24,8 +24,18 @@ export class Sharing {
     ui.save = async (...a) => { const r = await save(...a); if (!app.viewer) this.publishAll('save'); return r; };
     this.notices = new Notices(ui, { system: true });
     this.watch();
+    // keep the sharing server from being paused (checked a minute after opening, then every hour; it asks at most every 12 hours)
+    this.awakeTimer = setTimeout(() => { this.keepAwake(); this.awakeTimer = setInterval(() => this.keepAwake(), 3600e3); }, 60e3);
   }
   get shares() { return (this.app.model.settings.shares = this.app.model.settings.shares || {}); }
+  async keepAwake() {
+    if (this.app.viewer) return null;
+    const r = await keepSharingAwake();
+    // tell the designer once when it stops answering (most likely paused), and once when it's back
+    if (r.ok === false && r.wasOk) this.ui.toast('Plumb’s sharing server isn’t answering, so share links show an empty model. If Supabase paused it, open your project at supabase.com and click Restore project.', 12000);
+    else if (r.ok && r.wasOk === false) this.ui.toast('The sharing server is answering again. Share links work.', 5000);
+    return r;
+  }
   current() { const s = this.app.model.settings.shares?.[this.app.model.activeModel]; return s && editKeyFor(s.id) ? s : null; }
   backend() { const c = shareConfig(); const k = JSON.stringify(c); if (k !== this._bk) { this._bk = k; this._b = backendFor(c); } return this._b; }
   openCount() { return this.comments.filter((c) => !c.resolved).length; }
@@ -198,7 +208,7 @@ export async function bootViewer(app, ui, params) {
     v.known = new Set(v.comments.map((c) => c.id));
     app.view.setComments(v.comments, { onClick: (c) => v.focusComment(c), onContext: (c, e) => v.noteMenu(c, e) }); renderCommentsPanel(v, true); };
   const load = async (first) => {
-    let s; try { s = await b.get(params.id); } catch (e) { if (first) msg('Couldn’t reach the sharing server'); return; }
+    let s; try { s = await b.get(params.id); } catch (e) { if (first) { msg('Couldn’t reach the sharing server'); ui.toast('This shared model can’t be loaded right now: its sharing server isn’t answering. Let the designer know; it may need to be restarted.', 15000); } return; }
     if (!s) { app.model.reset(); app.model.settings.name = 'This link is no longer shared'; app.reloadFromModel(); msg('This link is no longer shared'); v.version = -1; v.room?.stop(); return; }
     if (s.version === v.version) return;
     const pose = first ? null : app.view.getPose();

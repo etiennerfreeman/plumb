@@ -228,3 +228,17 @@ test('a viewer page older than the designer’s Plumb still shows the model, and
   assert.deepEqual(errors, []);
   await v.close(); await t.page.close();
 });
+
+test('a sharing server that stops answering: the designer is told how to restart it, and a reviewer is told what’s wrong', async () => {
+  const t = await app.open();
+  await t.page.evaluate(() => localStorage.setItem('plumb-share-config', JSON.stringify({ url: 'http://127.0.0.1:9', key: 'pub', viewer: location.href.split('#')[0] })));
+  const r = await t.page.evaluate(() => plumb.sharing.keepAwake()); assert.equal(r.ok, false);
+  await t.page.waitForTimeout(200);
+  assert.match(await t.page.evaluate(() => document.body.innerText), /sharing server isn’t answering.*Restore project/s);
+  const v = await t.page.context().newPage(); const errors = []; v.on('pageerror', (e) => errors.push(e.message));
+  await v.goto(t.page.url().split('#')[0] + '#share=abcdefghijklmnopqrstuv&sb=' + encodeURIComponent('http://127.0.0.1:9') + '&k=pub');
+  await v.waitForTimeout(4000);
+  assert.match(await v.evaluate(() => document.body.innerText), /sharing server isn’t answering. Let the designer know/);
+  assert.deepEqual(errors, []);
+  await v.close(); await t.page.close();
+});

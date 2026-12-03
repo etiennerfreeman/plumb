@@ -152,6 +152,22 @@ export class MemoryShares {
 
 export function backendFor(c) { if (!c?.url) return null; return c.url === 'memory' ? new MemoryShares() : new SupabaseShares(c); }
 
+// ---------- keeping the sharing server awake ----------
+// Supabase pauses a free project after about a week without activity, and share links then show an empty model.
+// While Plumb is open on the designer's computer it asks the server one tiny question every 12 hours
+// (the version of a share that doesn't exist), which counts as activity. Returns what happened, for the caller to report.
+export const PING_KEY = 'plumb-share-ping';
+const PING_EVERY = 12 * 3600e3;
+export async function keepSharingAwake(c = shareConfig(), now = Date.now()) {
+  if (!c.url || !c.key || c.url === 'memory') return { skipped: 'not set up' };
+  let last = {}; try { last = JSON.parse(ls.get(PING_KEY) || '{}'); } catch (e) { /* none */ }
+  if (last.url === c.url && last.ok && now - last.at < PING_EVERY) return { skipped: 'recent' };
+  let ok = true, error = null;
+  try { await backendFor(c).version('keepalive'); } catch (e) { ok = false; error = e.message || String(e); }
+  ls.set(PING_KEY, JSON.stringify({ url: c.url, at: now, ok, error }));
+  return { ok, error, wasOk: last.url === c.url ? last.ok !== false : true };
+}
+
 // ---------- reviewer side ----------
 // a private token that proves which comments this browser wrote (only its hash is stored with a comment)
 export function viewerToken() {

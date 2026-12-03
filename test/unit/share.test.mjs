@@ -49,3 +49,21 @@ test('the Supabase client calls the database functions with the public key', asy
     assert.equal(calls[0].headers.apikey, 'pub');
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('keeping the sharing server awake: one tiny request every 12 hours, and it notices when the server stops answering', async () => {
+  const calls = []; let up = true;
+  globalThis.fetch = async (url, o) => { calls.push({ url, body: o.body }); if (!up) throw new TypeError('Failed to fetch'); return { ok: true, status: 200, text: async () => 'null' }; };
+  localStorage.removeItem(S.PING_KEY);
+  const c = { url: 'https://abc.supabase.co', key: 'pub', viewer: 'https://v/' }; const t0 = Date.UTC(2026, 11, 1);
+  assert.deepEqual(await S.keepSharingAwake({ url: 'memory', key: 'local' }, t0), { skipped: 'not set up' });
+  assert.deepEqual(await S.keepSharingAwake({}, t0), { skipped: 'not set up' });
+  let r = await S.keepSharingAwake(c, t0); assert.equal(r.ok, true); assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://abc.supabase.co/rest/v1/rpc/plumb_share_version'); assert.equal(calls[0].body, '{"p_id":"keepalive"}');
+  assert.deepEqual(await S.keepSharingAwake(c, t0 + 3600e3), { skipped: 'recent' }); assert.equal(calls.length, 1, 'not again within 12 hours');
+  up = false; r = await S.keepSharingAwake(c, t0 + 13 * 3600e3); assert.equal(r.ok, false); assert.equal(r.wasOk, true, 'it just stopped answering');
+  r = await S.keepSharingAwake(c, t0 + 13.5 * 3600e3); assert.equal(r.ok, false); assert.equal(r.wasOk, false, 'tries again each hour while down, without telling again');
+  up = true; r = await S.keepSharingAwake(c, t0 + 14 * 3600e3); assert.equal(r.ok, true); assert.equal(r.wasOk, false, 'back up');
+  // a different server address asks straight away
+  r = await S.keepSharingAwake({ ...c, url: 'https://other.supabase.co' }, t0 + 14.1 * 3600e3); assert.equal(r.ok, true); assert.equal(calls.at(-1).url.startsWith('https://other'), true);
+  delete globalThis.fetch;
+});
