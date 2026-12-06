@@ -8,6 +8,7 @@ import { COMMANDS, BUILTINS, findCommand, notYet, suggestCommands } from './comm
 import { renderCanvas, paintLists, paintImages, viewXf, INK, drawingKey } from './render.js';
 import { SCALES, scaleLabel } from '../sheets/doc.js';
 import { sendSelection } from '../sendto.js';
+import { linkDialog, goToView, resolveTarget, placeDetailView } from '../callouts.js';
 import { formatLength, parseLength, formatArea } from '../units.js';
 import { library, libItem, catOf, fieldsFor } from '../library.js';
 import { detailsDialog, money } from '../compInfo.js';
@@ -37,7 +38,7 @@ const ic = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const TOOLBAR = [
   ['Draw', [['LINE', 'L', ic('<path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.4" fill="currentColor"/><circle cx="20" cy="4" r="1.4" fill="currentColor"/>')], ['PLINE', 'PL', ic('<path d="M3 18 9 7l6 9 6-11"/>')], ['RECTANG', 'REC', ic('<rect x="4" y="6" width="16" height="12"/>')], ['CIRCLE', 'C', ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1" fill="currentColor"/>')], ['TANCIRCLE', 'TC', ic('<path d="M3 20 21 20M3 20 15 3"/><circle cx="11.2" cy="14.3" r="5.7"/>')], ['TANLINE', 'TL', ic('<path d="M3 20h18"/><circle cx="12" cy="13" r="7"/><circle cx="12" cy="20" r="1.3" fill="currentColor"/>')], ['ARC', 'A', ic('<path d="M4 18A9 9 0 0 1 20 18"/>')], ['HATCH', 'H', ic('<rect x="4" y="4" width="16" height="16"/><path d="m4 12 8-8M4 20 20 4M12 20l8-8"/>')]]],
   ['Modify', [['MOVE', 'M', ic('<path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>')], ['COPY', 'CO', ic('<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>')], ['ROTATE', 'RO', ic('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>')], ['MIRROR', 'MI', ic('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6 3 18h6zM15 6l6 12h-6z"/>')], ['SCALE', 'SC', ic('<rect x="3.5" y="10.5" width="10" height="10"/><path d="m11 13 8-8M14 5h5v5"/>')], ['OFFSET', 'O', ic('<path d="M4 18 12 6l8 12"/><path d="M8 18l4-6 4 6" stroke-dasharray="2 2"/>')], ['TRIM', 'TR', ic('<path d="M4 12h6M14 12h6" /><path d="M12 4v16"/><path d="m8 8 8 8" stroke-width="1.2"/>')], ['EXTEND', 'EX', ic('<path d="M4 12h10" /><path d="M14 12h5" stroke-dasharray="2 2"/><path d="M20 4v16"/>')], ['FILLET', 'F', ic('<path d="M4 4v8a8 8 0 0 0 8 8h8"/>')], ['JOIN', 'J', ic('<path d="M3 17 10 10"/><path d="M14 10h7"/><circle cx="12" cy="10" r="1.6" fill="currentColor"/>')], ['ERASE', 'E', ic('<path d="m4.5 15.5 9-9 6 6-6.5 6.5H8z"/><path d="M13 19h7"/>')]]],
-  ['Annotate', [['TEXT', 'T', ic('<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/>')], ['DIMLINEAR', 'DLI', ic('<path d="M4 7v10M20 7v10M4 12h16"/><path d="m6 14 3-4M15 14l3-4"/>')], ['DIMALIGNED', 'DAL', ic('<path d="M4 14 14 4M10 20 20 10"/><path d="M7 17 17 7"/>')], ['LEADER', 'LE', ic('<circle cx="5" cy="19" r="1.3" fill="currentColor"/><path d="M6 18 13 9h7"/>')]]],
+  ['Annotate', [['TEXT', 'T', ic('<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/>')], ['DIMLINEAR', 'DLI', ic('<path d="M4 7v10M20 7v10M4 12h16"/><path d="m6 14 3-4M15 14l3-4"/>')], ['DIMALIGNED', 'DAL', ic('<path d="M4 14 14 4M10 20 20 10"/><path d="M7 17 17 7"/>')], ['LEADER', 'LE', ic('<circle cx="5" cy="19" r="1.3" fill="currentColor"/><path d="M6 18 13 9h7"/>')], ['DETAILTAG', 'DT', ic('<circle cx="7.5" cy="8" r="4.5" stroke-dasharray="2 1.6"/><path d="M11 10.8 14.6 13.6"/><circle cx="17.5" cy="16.5" r="4"/><path d="M13.5 16.5h8"/>')], ['SECTIONMARK', 'SM', ic('<path d="M4 12h16" stroke-dasharray="5 2 1.5 2"/><circle cx="4.5" cy="12" r="2.6"/><circle cx="19.5" cy="12" r="2.6"/><path d="M2 12h5M17 12h5M4.5 9.4 4.5 6M19.5 9.4V6"/>')]]],
   ['Landscape', [['PLANT', 'PT', ic('<circle cx="12" cy="12" r="8"/><path d="M12 12l5-3M12 12l-4-5M12 12l-2 6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>')]]],
   ['View', [['PAN', 'P', ic('<path d="M7.5 12.5V6.8a1.4 1.4 0 0 1 2.8 0v4.7V4.9a1.4 1.4 0 0 1 2.8 0v6.6V6a1.4 1.4 0 0 1 2.8 0v6.5-3a1.4 1.4 0 0 1 2.8 0V15a6 6 0 0 1-6 6h-1.4a6 6 0 0 1-4.6-2.2L4.3 15.6a1.5 1.5 0 0 1 2.3-1.9z"/>')]]],
   ['Symbols', [['GROUP', 'G', ic('<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="5" height="5"/><circle cx="15" cy="15" r="2.6"/>')], ['BLOCK', 'B', ic('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="4"/>')], ['INSERT', 'I', ic('<circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>')]]],
@@ -46,7 +47,7 @@ const TOOLBAR = [
 export class Drawings {
   constructor(app) {
     window.addEventListener('plumb-img', () => { this._mk = null; this._thumbs?.clear(); if (this.app.mode === 'drawings') { this.draw(); this.renderStrip(); } });
-    this.app = app; this.ui = app.ui;
+    this.app = app; this.ui = app.ui; this.G = G; // (G for tests and the console)
     this.v = { cx: 0, cy: 0, z: 2, W: 100, H: 100 };
     this.sel = new Set(); this.pickfirst = []; this.highlight = []; this.selBuf = [];
     this.cur = null; this.req = null; this.history = []; this.typed = []; this.typedIdx = -1;
@@ -541,10 +542,12 @@ export class Drawings {
       this.down = null;
     });
     c.addEventListener('dblclick', (e) => {
+      if (this.cur?.name === 'GRIP' && !this.cur.begun) this.cancel(true); // the second click landed on a grip: a double-click, not a drag
       if (this.cur || this.hand) return; const s = pos(e); const ent = this.hitEnt(this.toWorld(s.x, s.y));
       // a group: open it; outside the open group: close it
       if (ent && !this.loose(ent)) { this.openGroup(GR.unitGroup(this.dw, ent, this.ctx)); return; }
       if (!ent && this.ctx) { this.closeGroup(); return; }
+      if (ent?.t === 'callout') { if (!ent.target || !goToView(this.ui, this.app, ent.target)) linkDialog(this.ui, this.app, ent); return; }
       if (ent && (ent.t === 'text' || ent.t === 'leader' || ent.t === 'dim')) { this.sel.clear(); this.run('EDITTEXT', ent.id); }
     });
     c.addEventListener('wheel', (e) => {
@@ -791,8 +794,10 @@ export class Drawings {
       ...(this.sel.size > 1 || !grpHere ? [{ label: 'Make group', key: 'G', run: () => this.run('GROUP') }] : []),
       ...(this.ctx ? [{ label: 'Close group', key: 'Esc', run: () => this.closeGroup() }] : []), '-',
       { label: 'Send to Model…', run: () => sendSelection(this.ui, this.app, 'model') }, { label: 'Send to Sheets…', run: () => sendSelection(this.ui, this.app, 'sheets') }, '-'];
+    const tag = ent.t === 'callout' && this.loose(ent) ? [{ label: ent.target ? 'Go to view' : 'Link to a view…', run: () => { if (!ent.target || !goToView(this.ui, this.app, ent.target)) linkDialog(this.ui, this.app, ent); } }, ...(ent.target ? [{ label: 'Link to another view…', run: () => linkDialog(this.ui, this.app, ent) }] : []), ...(ent.kind === 'section' ? [{ label: 'Flip direction', run: () => this.commit('Flip section mark', () => { const c = G.cloneEnt(ent); c.side = -(ent.side || 1); this.replace(ent, c); }) }] : []), '-'] : [];
     const img = ent.t === 'image' ? ent : this.visibleEnts().filter((e) => e.t === 'image' && G.polyContains(G.imgCorners(e), raw)).at(-1);
     this.ui.menu(ev.clientX, ev.clientY, [
+      ...tag,
       ...grpItems,
       ...(img ? [{ label: 'Scale image…', run: () => { this.sel = new Set([img.id]); this.pickfirst = [img]; this.run('SCALEIMAGE'); this.input.focus(); } }, '-'] : []),
       ...(div ? [{ label: 'Divide…', run: go('DIVIDE') }, '-'] : []),
@@ -1000,6 +1005,7 @@ export class Drawings {
       case 'text': L('Type', 'Text'); L('Lines', String(G.textLines(e).length)); L('Printed size', `${(+(e.size * 72).toFixed(1))} pt`); L('Real height', formatLength(e.size * this.S)); L('Rotation', deg(e.rot || 0)); break;
       case 'dim': { const g = G.dimGeom(e, this.S); L('Type', { h: 'Horizontal dimension', v: 'Vertical dimension' }[e.kind] || 'Aligned dimension'); L('Measures', formatLength(g.val)); if (e.text) L('Text', esc(e.text)); break; }
       case 'leader': L('Type', 'Leader'); if (e.text) L('Text', esc(e.text).replace(/\n/g, ' / ')); break;
+      case 'callout': { const t = resolveTarget(this.model, e.target); L('Type', e.kind === 'section' ? 'Section mark' : 'Detail tag'); L('Points to', e.target ? (t ? `${esc(t.num)} / ${esc(t.sheet)}` : 'A view that was deleted') : 'Nothing yet (shows ?)'); if (e.kind === 'section') L('Cut length', formatLength(G.dist(e.p1, e.p2))); else L('Area', `${formatLength(e.r * 2)} across`); break; }
       case 'plant': {
         const pl = getPlant(this.model, e.plant); const info = library.plantInfo[pl?.id] || {};
         L('Type', 'Plant'); L('Definition', `${esc(pl?.common || pl?.name || e.plant)}${pl?.bot ? ` <i>${esc(pl.bot)}</i>` : ''}`);
@@ -1082,7 +1088,10 @@ export class Drawings {
     const ins = ents.length === 1 && ents[0].t === 'insert' ? this.syms[ents[0].sym] : null; const plantOne = ents.length === 1 && ents[0].t === 'plant';
     h += `<div class="row">${ins?.lib && libItem(ins.lib) ? '<button class="btn" id="p-details">Details…</button>' : ''}${plantOne ? '<button class="btn" id="p-pdetails">Plant details…</button>' : ''}${ents.length > 1 && tags.length === 0 ? '' : ''}<button class="btn" id="p-similar" title="Select every object like this on visible sheets">Select similar</button><button class="btn" id="p-front">To top of sheet</button><button class="btn" id="p-del">Erase</button></div>`;
     if (oneGroup) h = `<div class="kv">${this.row('Name', `<input type="text" id="p-gname" value="${esc(oneGroup.name)}">`)}</div><div class="row" style="gap:6px;margin:4px 0 10px"><button class="btn" id="p-gedit">Edit group</button><button class="btn" id="p-gun">Ungroup</button></div>` + h;
+    const tagSel = ents.length === 1 && ents[0].t === 'callout' ? ents[0] : null;
+    if (tagSel) h = `<div class="row" style="gap:6px;margin:4px 0 10px">${tagSel.target ? '<button class="btn" id="p-tgo">Go to view</button>' : ''}<button class="btn" id="p-tlink">${tagSel.target ? 'Link to another view…' : 'Link to a view…'}</button></div>` + h;
     el.innerHTML = h;
+    if (tagSel) { const go = $('p-tgo'); if (go) go.onclick = () => { if (!goToView(this.ui, this.app, tagSel.target)) linkDialog(this.ui, this.app, tagSel); }; $('p-tlink').onclick = () => linkDialog(this.ui, this.app, tagSel); }
     if (oneGroup) {
       const nm = $('p-gname'); nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') nm.blur(); };
       nm.onchange = () => { const v = nm.value.trim(); if (!v) return; this.app.begin('Rename group'); oneGroup.name = v; this.changed(); this.draw(); };

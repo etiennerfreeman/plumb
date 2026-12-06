@@ -84,6 +84,6 @@ test('a format-3 project upgrades to 4 unchanged: groups, sent parts and drawing
     doc: { pages: [{ id: 'p1', name: 'Sheet 1', number: 'A-101', items: [{ id: 'w1', type: 'drawing', drawingId: 'd1', dgroup: 'g1', vtype: 'detail', vnum: '3', x: 0, y: 0, w: 1, h: 1 }] }] } };
   const before = JSON.stringify({ d: f3.drawings, p: f3.doc });
   const { j, from } = upgradeProject(JSON.parse(JSON.stringify(f3)));
-  assert.equal(from, 3); assert.equal(j.format, FORMAT); assert.equal(FORMAT, 4);
+  assert.equal(from, 3); assert.equal(j.format, FORMAT); assert.ok(FORMAT >= 4);
   assert.equal(JSON.stringify({ d: j.drawings, p: j.doc }), before);
 });

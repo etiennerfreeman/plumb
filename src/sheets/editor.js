@@ -1,6 +1,6 @@
 // Sheets mode: lay out live model views, text, labels, dimensions and a title block on pages.
 import * as THREE from 'three';
-import { VTYPES, PAPER, pageSize, SCALES, scaleLabel, FONTS, TEXT_STYLES, FIELDS, INFO_FIELDS, sid, resolveFields, layoutText, textStyleOf,
+import { notePaper, VTYPES, PAPER, pageSize, SCALES, scaleLabel, FONTS, TEXT_STYLES, FIELDS, INFO_FIELDS, sid, resolveFields, layoutText, textStyleOf,
   STARTERS, instantiateTemplate, tplToPage, pageToTpl, newDoc, newPage, contentBox, itemBox } from './doc.js';
 import { SvgPainter, paintItem, itemBounds, titleBubble, usedMaterials, dimGeom, dimDirFor, dimLabel, dimIsOverridden } from './paint.js';
 import { viewModel, scenesOfModel } from './views.js';
@@ -11,6 +11,7 @@ import { deliver } from '../io.js';
 import { paintDrawingItem, markerRaster } from '../drawings/render.js';
 import { drawingBox, drawList } from '../drawings/geom.js';
 import { partOf, group as groupOf } from '../drawings/groups.js';
+import { sectionFromSheet, linkDialog, allViews, afterDrawingChange } from '../callouts.js';
 import { formatLength } from '../units.js';
 import { computeTakeoff, scopes, money } from '../takeoff.js';
 
@@ -19,6 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const ic = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const SICONS = {
+  secmark: ic('<path d="M4 12h16" stroke-dasharray="5 2 1.5 2"/><circle cx="4.5" cy="12" r="2.6"/><circle cx="19.5" cy="12" r="2.6"/><path d="M2 12h5M17 12h5M4.5 9.4 4.5 6M19.5 9.4V6"/>'),
   select: ic('<path d="M6 3.5 18.5 12l-5.6 1.2L10 19z" fill="currentColor" fill-opacity=".12"/>'),
   drawing: ic('<path d="M4 20h16M4 20V8l6-4 6 4v12"/><path d="M8 20v-6h4v6" stroke-dasharray="2 1.5"/>'),
   view: ic('<rect x="3" y="5" width="18" height="14" rx="1"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/>'),
@@ -30,8 +32,9 @@ const SICONS = {
   image: ic('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-4.5 3.5 3 3-2.5 4.5 4"/>'),
   symbol: ic('<circle cx="12" cy="13" r="7"/><path d="M12 3v3M12 8l-3 8 3-2 3 2z" fill="currentColor" fill-opacity=".25"/>'),
 };
-const TOOLS = [['select', 'Select', 'Space'], ['view', 'View', 'W'], ['drawing', 'Drawing (vector, to scale)', 'G'], ['text', 'Text', 'T'], ['label', 'Label', 'L'], ['dimension', 'Dimension', 'D'], ['rect', 'Rectangle', 'R'], ['line', 'Line', 'N'], ['image', 'Image', 'I'], ['symbol', 'Legend, north arrow, scale bar', '']];
+const TOOLS = [['select', 'Select', 'Space'], ['view', 'View', 'W'], ['drawing', 'Drawing (vector, to scale)', 'G'], ['text', 'Text', 'T'], ['label', 'Label', 'L'], ['dimension', 'Dimension', 'D'], ['rect', 'Rectangle', 'R'], ['line', 'Line', 'N'], ['image', 'Image', 'I'], ['secmark', 'Section mark (on a drawing)', ''], ['symbol', 'Legend, north arrow, scale bar', '']];
 const HINTS = {
+  secmark: 'On a drawing: click where the cut starts, then where it ends (Shift keeps it straight), then click the side you’re looking toward. Then pick the section view it points to.',
   select: 'Click to select, drag to move. Double-click a view to orbit or pan it, a text or dimension to edit it, the title block to edit the template.',
   view: 'Drag a frame for a model view (or click for a default size). Pick its scene, style and scale in the panel.',
   drawing: 'Drag a frame for one of your 2D drawings. It prints as sharp vector line work at the scale you pick.',
@@ -68,8 +71,8 @@ export class Sheets {
   ensureDoc() {
     const m = this.model;
     m.scenes.forEach((s) => { if (!s.id) s.id = sid('s'); });
-    if (m.doc) return;
-    m.doc = newDoc(m);
+    if (m.doc) { notePaper(m.doc); return; }
+    m.doc = newDoc(m); m.doc.paperNoted = true;
     const p = newPage(m.doc, { name: 'Overview' }); m.doc.pages.push(p);
     const cb = contentBox(m.doc, p);
     // start from the first model that has scenes (it may not be the active one)
@@ -100,7 +103,7 @@ export class Sheets {
     requestAnimationFrame(() => { this.fit(); this.render(true); });
   }
   exit() { this.endEdit(); this.adjust = null; if (this.tplMode) this.exitTpl(); this.app.view.endOffscreen(); }
-  refresh() { if (!this.doc) this.ensureDoc(); this.pageIdx = Math.max(0, Math.min(this.pageIdx, this.doc.pages.length - 1)); if (this.tplMode) this.loadTpl(); this.pruneSel(); this._syncGrid?.(); this.render(true); }
+  refresh() { if (!this.doc) this.ensureDoc(); else notePaper(this.doc); this.pageIdx = Math.max(0, Math.min(this.pageIdx, this.doc.pages.length - 1)); if (this.tplMode) this.loadTpl(); this.pruneSel(); this._syncGrid?.(); this.render(true); }
 
   // ---------- items ----------
   items() { return this.tplMode ? this.tplItems : this.page().items; }
@@ -398,6 +401,27 @@ export class Sheets {
     }
     return null;
   }
+  // ---------- section marks, drawn over a drawing on the sheet (stored in that drawing) ----------
+  straight(a, p, e) { const dx = p.x - a.x, dy = p.y - a.y; const ang = Math.abs(Math.atan2(dy, dx)) % (Math.PI / 2); const near = Math.min(ang, Math.PI / 2 - ang) < (8 * Math.PI) / 180; if (!(e?.shiftKey || near)) return p; return Math.abs(dx) > Math.abs(dy) ? { x: p.x, y: a.y } : { x: a.x, y: p.y }; }
+  secmarkDown(p, e) {
+    const S = this.toolState;
+    if (!S) { const it = this.items().filter((i) => i.type === 'drawing' && this.inBox(p, i)).at(-1); if (!it) { this.ui.toast('Click on a drawing: a section mark goes on the drawing it cuts through.', 3500); return; } this.toolState = { it, a: p }; return; }
+    if (!S.b) { const b = this.straight(S.a, p, e); if (Math.hypot(b.x - S.a.x, b.y - S.a.y) * this.z < 8) return; S.b = b; return; }
+    const cross = (S.b.x - S.a.x) * (p.y - S.a.y) - (S.b.y - S.a.y) * (p.x - S.a.x); // paper y runs down: negative = left of a→b in the drawing
+    const ent = sectionFromSheet(this.app, S.it, S.a, S.b, cross < 0 ? 1 : -1);
+    this.toolState = null; this.preview = null; this.setTool('select'); this.render(true);
+    if (ent) linkDialog(this.ui, this.app, ent, { fresh: true, onDone: () => this.render(true) });
+  }
+  secmarkMove(p, e) {
+    const S = this.toolState; const px = 1 / this.z; let pv = ''; const blue = '#1d63ff';
+    if (S && !S.b) { const q = this.straight(S.a, p, e); pv = `<line x1="${S.a.x}" y1="${S.a.y}" x2="${q.x}" y2="${q.y}" stroke="${blue}" stroke-width="${px * 2}" stroke-dasharray="${px * 10} ${px * 4} ${px * 2} ${px * 4}"/>`; }
+    else if (S?.b) {
+      const m = { x: (S.a.x + S.b.x) / 2, y: (S.a.y + S.b.y) / 2 }; const d = Math.hypot(S.b.x - S.a.x, S.b.y - S.a.y) || 1; const u = { x: (S.b.x - S.a.x) / d, y: (S.b.y - S.a.y) / d };
+      const cross = u.x * (p.y - S.a.y) - u.y * (p.x - S.a.x); const n = cross < 0 ? { x: u.y, y: -u.x } : { x: -u.y, y: u.x }; const L = 0.35;
+      pv = `<line x1="${S.a.x}" y1="${S.a.y}" x2="${S.b.x}" y2="${S.b.y}" stroke="${blue}" stroke-width="${px * 2}"/><line x1="${m.x}" y1="${m.y}" x2="${m.x + n.x * L}" y2="${m.y + n.y * L}" stroke="${blue}" stroke-width="${px * 2}"/><circle cx="${m.x + n.x * L}" cy="${m.y + n.y * L}" r="${px * 4}" fill="${blue}"/>`;
+    }
+    this.preview = pv; this.render();
+  }
   anchorFrom(p, snap) { return snap ? { x: snap.x, y: snap.y, view: snap.view, p: snap.p } : { x: p.x, y: p.y }; }
 
   // ---------- pointer ----------
@@ -430,6 +454,7 @@ export class Sheets {
       this.drag = { kind: 'move', ids, clicked: it.id, orig: new Map([...ids].map((id) => [id, clone(this.byId(id))])), b0: this.unionBounds([...this.sel]) };
       this.render(true); return;
     }
+    if (t === 'secmark') { this.secmarkDown(p, this.downEv); return; }
     if (t === 'view' || t === 'rect' || t === 'line' || t === 'text' || t === 'drawing') { this.drag = { kind: 'create', t, p0: p }; return; }
     if (t === 'label') {
       const snap = this.snapAt(p);
@@ -478,6 +503,7 @@ export class Sheets {
       if (id !== this.hover) { this.hover = id; this.render(); }
       return;
     }
+    if (this.tool === 'secmark') { this.secmarkMove(p, e); return; }
     if (this.tool === 'label' || this.tool === 'dimension') {
       this.cross = p;
       const snap = this.snapAt(p); this.snapMark = snap; const S = this.toolState; const px = 1 / z; let pv = '';
@@ -752,7 +778,7 @@ export class Sheets {
     else items.push({ label: pick?.loose ? 'That’s loose geometry, not a group: group it in Models to hide it here' : 'No group or component there: right-click right on one', disabled: true });
     if (hidden.length) { items.push('-'); for (const id of hidden) items.push({ label: `Show “${name(id)}”`, run: () => { this.begin('Show in view'); v.hide = hidden.filter((x) => x !== id); if (!v.hide.length) delete v.hide; this.done(true); this.renderPanel?.(); } }); items.push({ label: 'Show all', run: () => { this.begin('Show all objects'); delete v.hide; this.done(true); this.renderPanel?.(); } }); }
     items.push({ label: 'Pick objects to show in the panel…', run: () => { this.sel = new Set([v.id]); this.render(true); this.renderPanel(); document.querySelector('.vobjs')?.scrollIntoView({ block: 'center' }); } });
-    if (withItem) { items.push('-', { label: 'Adjust camera', run: () => { this.adjust = { id: v.id }; this.render(true); } }, { label: 'Duplicate', key: '⌘D', run: () => this.duplicateSel() }, { label: 'Bring to front', run: () => this.arrange(true) }, { label: 'Send to back', run: () => this.arrange(false) }, { label: 'Delete', key: '⌫', run: () => this.deleteSel() }); }
+    if (withItem) { items.push('-', { label: 'Adjust camera', run: () => { this.adjust = { id: v.id }; this.render(true); } }, { label: 'Duplicate', key: '⌘D', run: () => this.duplicateSel() }, { label: 'Move to sheet…', run: () => this.moveDialog() }, { label: 'Bring to front', run: () => this.arrange(true) }, { label: 'Send to back', run: () => this.arrange(false) }, { label: 'Delete', key: '⌫', run: () => this.deleteSel() }); }
     this.ui.menu(cx, cy, items);
   }
   // outline one object of a viewport for a moment (what a menu or list row refers to)
@@ -849,10 +875,31 @@ export class Sheets {
     for (const id of this.sel) { const it = this.byId(id); if (!it) continue; const c = clone(it); c.id = sid(it.type[0]); this.translate(c, clone(c), offset, offset); if (c.vtype) c.vnum = this.nextVnum(this.page(), null); list.push(c); nsel.add(c.id); }
     this.sel = nsel; this.done(true);
   }
+  // move the selection to another sheet, keeping each item's id (so callouts and the index still find it) and its
+  // place on the page; a number already used there gets the next free one
+  moveToSheet(to) {
+    const from = this.page(); const ids = new Set(this.sel); if (!ids.size || this.tplMode) return;
+    let dest; if (to === '_new') { this.addPage(); dest = this.page(); } else dest = this.doc.pages[+to]; // (adding a sheet is its own undo step)
+    if (!dest || dest === from) return;
+    this.begin('Move to sheet');
+    const moving = from.items.filter((i) => ids.has(i.id)); from.items = from.items.filter((i) => !ids.has(i.id));
+    for (const it of moving) { if (it.vtype && dest.items.some((o) => o.vtype && String(o.vnum) === String(it.vnum))) it.vnum = this.nextVnum(dest, null); dest.items.push(it); }
+    this.pageIdx = this.doc.pages.indexOf(dest); this.sel = new Set(moving.map((i) => i.id)); this.done(true);
+    this.ui.toast(`Moved ${moving.length === 1 ? 'it' : `${moving.length} items`} to ${dest.number ? `${dest.number} ` : ''}${dest.name}.`, 3000);
+  }
+  moveDialog() {
+    if (!this.sel.size) return; const cur = this.pageIdx;
+    const opts = this.doc.pages.map((p, i) => (i === cur ? '' : `<option value="${i}">${esc(`${p.number || i + 1}  ${p.name}`)}</option>`)).join('') + '<option value="_new">New sheet</option>';
+    this.ui.modal(`<h2>Move to sheet</h2><div class="kv"><span class="k">Sheet</span><select id="mv-to">${opts}</select></div><div class="empty">It keeps its place on the page, and anything pointing to it still finds it.</div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Move</button></div>`, (m, close) => {
+      m.querySelector('[data-x]').onclick = close; m.querySelector('[data-ok]').onclick = () => { const v = m.querySelector('#mv-to').value; close(); this.moveToSheet(v); };
+    });
+  }
   copySel() { this.clip = [...this.sel].map((id) => clone(this.byId(id))).filter(Boolean); if (this.clip.length) this.ui.toast('Copied'); }
   paste() {
     if (!this.clip?.length) return; this.begin('Paste'); const list = this.items(); this.sel = new Set();
-    for (const it of this.clip) { const c = clone(it); c.id = sid(it.type[0]); this.translate(c, clone(c), 0.25, 0.25); if (c.vtype && this.page().items.some((o) => o.vtype && String(o.vnum) === String(c.vnum))) c.vnum = this.nextVnum(this.page(), null); list.push(c); this.sel.add(c.id); }
+    const taken = new Set(this.doc.pages.flatMap((p) => p.items.map((i) => i.id)));
+    for (const it of this.clip) { const c = clone(it); c.id = taken.has(it.id) ? sid(it.type[0]) : it.id; taken.add(c.id); this.translate(c, clone(c), 0.25, 0.25); if (c.vtype && this.page().items.some((o) => o.vtype && String(o.vnum) === String(c.vnum))) c.vnum = this.nextVnum(this.page(), null); list.push(c); this.sel.add(c.id); }
     this.clip = this.clip.map((it) => { const c = clone(it); this.translate(c, clone(c), 0.25, 0.25); return c; });
     this.done(true);
   }
@@ -879,6 +926,7 @@ export class Sheets {
     if (one && (one.type === 'text' || one.type === 'label')) items.push({ label: 'Edit text', run: () => this.editText(one) });
     items.push({ label: 'Duplicate', key: '⌘D', disabled: !n, run: () => this.duplicateSel() });
     items.push({ label: 'Bring to front', disabled: !n, run: () => this.arrange(true) }, { label: 'Send to back', disabled: !n, run: () => this.arrange(false) });
+    if (!this.tplMode) items.push({ label: 'Move to sheet…', disabled: !n, run: () => this.moveDialog() });
     items.push('-');
     if (!this.tplMode) items.push({ label: 'Edit title block…', run: () => this.enterTpl() }); else items.push({ label: 'Done editing title block', run: () => this.exitTpl() });
     items.push({ label: 'Delete', key: '⌫', disabled: !n, run: () => this.deleteSel() });
@@ -935,6 +983,14 @@ export class Sheets {
       ${it.vtype ? this.row('Number', `<input type="text" data-vnum value="${esc(it.vnum || '')}" style="width:5em">`) : ''}</div>
       ${dup ? `<div class="empty" style="color:#b45309">Number ${esc(it.vnum)} is used twice on this sheet.</div>` : ''}`;
   }
+  // section marks and detail tags on a drawing shown here: relink, flip or delete them without leaving Sheets
+  calloutRows(it) {
+    const part = this.dwOf(it); if (!part) return ''; const cos = part.ents.filter((e) => e.t === 'callout'); if (!cos.length) return '';
+    const views = allViews(this.model); const to = (e) => { const v = views.find((x) => x.id === e.target); return v ? `${v.num ?? '?'} / ${v.sheet}` : e.target ? 'a deleted view' : 'nothing yet'; };
+    return `<div class="matgroup">Marks on this drawing</div>${cos.map((e) => `<div class="kv"><span class="k">${e.kind === 'section' ? 'Section mark' : 'Detail tag'}</span><span class="v">→ ${esc(to(e))}</span></div>
+      <div class="row" style="gap:6px;margin:0 0 8px"><button class="btn" data-co-link="${e.id}">Link…</button>${e.kind === 'section' ? `<button class="btn" data-co-flip="${e.id}">Flip direction</button>` : ''}<button class="btn" data-co-del="${e.id}">Delete</button></div>`).join('')}`;
+  }
+  coEnt(id) { for (const d of this.model.drawings || []) { const e = d.ents.find((x) => x.id === id); if (e) return { dw: d, e }; } return null; }
   // the next free drawing number on a sheet: 1, 2, 3…
   nextVnum(page, skip) { const used = new Set(page.items.filter((o) => o !== skip && o.vtype).map((o) => String(o.vnum))); let n = 1; while (used.has(String(n))) n++; return String(n); }
   sel_(prop, opts, val) { return `<select data-prop="${prop}">${opts.map(([v, l]) => (v === '__group' ? `<optgroup label="${esc(l)}">` : `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`)).join('')}</select>`; }
@@ -963,7 +1019,7 @@ export class Sheets {
       ${this.row('Field', `<select data-field><option value="">Insert a field…</option>${FIELDS.map((f) => `<option>${f}</option>`).join('')}</select>`)}`;
   }
   propsHTML(it) {
-    const common = `<div class="row"><button class="btn" data-cmd="front">To front</button><button class="btn" data-cmd="back">To back</button><button class="btn" data-cmd="dup">Duplicate</button><button class="btn" data-cmd="del">Delete</button></div>`;
+    const common = `<div class="row"><button class="btn" data-cmd="front">To front</button><button class="btn" data-cmd="back">To back</button><button class="btn" data-cmd="dup">Duplicate</button><button class="btn" data-cmd="del">Delete</button>${this.tplMode ? '' : '<button class="btn" data-cmd="moveto">Move to sheet…</button>'}</div>`;
     const pins = this.tplMode ? `<div class="kv">${this.row('Pin across', this.sel_('pinX', [['', 'Auto'], ['start', 'Left'], ['end', 'Right'], ['stretch', 'Stretch']], it.pinX || ''))}${this.row('Pin down', this.sel_('pinY', [['', 'Auto'], ['start', 'Top'], ['end', 'Bottom'], ['stretch', 'Stretch']], it.pinY || ''))}</div>` : '';
     let h = '';
     switch (it.type) {
@@ -985,7 +1041,7 @@ export class Sheets {
       }
       case 'drawing': {
         const dws = this.model.drawings || []; const dw = dws.find((d) => d.id === it.drawingId); const hid = new Set(it.hidden || []);
-        h = this.vtypeRows(it) + `<div class="kv">${this.row('Drawing', `<select data-drawing>${dws.map((d) => `<option value="${d.id}" ${d.id === it.drawingId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`)}
+        h = this.vtypeRows(it) + this.calloutRows(it) + `<div class="kv">${this.row('Drawing', `<select data-drawing>${dws.map((d) => `<option value="${d.id}" ${d.id === it.drawingId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`)}
           ${this.row('Scale', `<select data-prop="scale" data-num="1">${SCALES.filter((s) => s.v !== 0).map((s) => (s.group ? `<optgroup label="${s.group}">` : `<option value="${s.v}" ${(it.scale || 48) === s.v ? 'selected' : ''}>${esc(s.label)}</option>`)).join('')}${SCALES.some((s) => s.v === it.scale) ? '' : `<option value="${it.scale}" selected>${esc(scaleLabel(it.scale))}</option>`}</select>`)}
           ${it.dgroup ? this.row('Shows', `<span class="v">${dw && groupOf(dw, it.dgroup) ? `Part: ${esc(groupOf(dw, it.dgroup).name)}` : 'A part that was ungrouped or erased'}</span>`) : ''}
           ${this.row('Caption', `<input type="text" data-prop="caption" value="${esc(it.caption || '')}">`)}
@@ -1013,6 +1069,9 @@ export class Sheets {
   bindProps(el, its) {
     const it = its.length === 1 ? its[0] : null; const page = this.page();
     const set = (fn, label = 'Edit', live = false) => { if (!live || !this._liveEdit) { this.begin(label); this._liveEdit = live; } fn(); this.done(); if (!live) this._liveEdit = false; };
+    el.querySelectorAll('[data-co-link]').forEach((b) => b.onclick = () => { const r = this.coEnt(b.dataset.coLink); if (r) linkDialog(this.ui, this.app, r.e, { onDone: () => { this.render(true); this.renderPanel(); } }); });
+    el.querySelectorAll('[data-co-flip]').forEach((b) => b.onclick = () => { const r = this.coEnt(b.dataset.coFlip); if (!r) return; this.app.begin('Flip section mark'); r.e.side = -(r.e.side || 1); afterDrawingChange(this.app, r.dw); });
+    el.querySelectorAll('[data-co-del]').forEach((b) => b.onclick = () => { const r = this.coEnt(b.dataset.coDel); if (!r) return; this.app.begin('Delete mark'); r.dw.ents = r.dw.ents.filter((x) => x !== r.e); afterDrawingChange(this.app, r.dw); this.renderPanel(); });
     el.querySelector('[data-vtype]')?.addEventListener('change', (e) => { const v = e.target.value; set(() => { if (v) { it.vtype = v; if (!it.vnum) it.vnum = this.nextVnum(this.page(), it); } else { delete it.vtype; delete it.vnum; } }, 'Drawing type'); this.renderPanel(); });
     el.querySelector('[data-vnum]')?.addEventListener('change', (e) => { const v = e.target.value.trim(); set(() => { it.vnum = v || this.nextVnum(this.page(), it); }, 'Drawing number'); this.renderPanel(); });
     el.querySelectorAll('[data-vtype],[data-vnum]').forEach((i) => i.addEventListener('keydown', (e) => e.stopPropagation()));
@@ -1049,7 +1108,7 @@ export class Sheets {
     });
     el.querySelectorAll('[data-cmd]').forEach((b) => b.onclick = () => {
       const c = b.dataset.cmd;
-      if (c === 'del') this.deleteSel(); if (c === 'dup') this.duplicateSel(); if (c === 'front') this.arrange(true); if (c === 'back') this.arrange(false);
+      if (c === 'del') this.deleteSel(); if (c === 'dup') this.duplicateSel(); if (c === 'moveto') this.moveDialog(); if (c === 'front') this.arrange(true); if (c === 'back') this.arrange(false);
       if (c === 'adjust') { this.adjust = { id: it.id }; this.render(true); }
       if (c === 'showall') { set(() => { delete it.hide; }, 'Show all objects'); this.renderPanel(); }
       if (c === 'dwcenter') set(() => this.centerDrawing(it), 'Center drawing');

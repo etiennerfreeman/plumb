@@ -4,7 +4,33 @@ import { measure } from '../sheets/doc.js';
 import { plantStrokes } from './plants.js';
 
 // filled in by the app: resolves a plant id to its library entry
-export const env = { plant: () => null };
+export const env = { plant: () => null, callout: () => null }; // callout(target view id) → { num, sheet } or null
+
+// ---------- callouts: detail tags (section and elevation marks to come) ----------
+// A detail tag circles an area (c, r in drawing units) and has a leader to a bubble at b. The bubble is a fixed paper
+// size (CALLOUT_R inches) at whatever scale the drawing prints. It's split across the middle: the number of the view it
+// points to (e.target, a sheet item id) on top, that view's sheet number below; "?" until it's linked.
+export const CALLOUT_R = 0.22;
+// A section mark is a cut line p1→p2 with a bubble at each end; a solid arrowhead on each bubble points the way you
+// look (side +1 = to the left of p1→p2, -1 = to the right). depth (how far the section sees) is kept for later.
+export function sectionGeom(e, S) {
+  const R = CALLOUT_R * S; const d = dist(e.p1, e.p2) || 1e-9; const u = { x: (e.p2.x - e.p1.x) / d, y: (e.p2.y - e.p1.y) / d };
+  const n = (e.side || 1) > 0 ? { x: -u.y, y: u.x } : { x: u.y, y: -u.x }; // the looking direction
+  const circ = (o, r) => { const k = 48; const pts = []; for (let i = 0; i <= k; i++) { const a = (i / k) * Math.PI * 2; pts.push({ x: o.x + r * Math.cos(a), y: o.y + r * Math.sin(a) }); } return pts; };
+  const ends = [{ c: { x: e.p1.x - u.x * R, y: e.p1.y - u.y * R }, at: e.p1 }, { c: { x: e.p2.x + u.x * R, y: e.p2.y + u.y * R }, at: e.p2 }];
+  return {
+    R, n, line: [e.p1, e.p2],
+    bubbles: ends.map(({ c }) => ({ c, ring: circ(c, R), divider: [{ x: c.x - R, y: c.y }, { x: c.x + R, y: c.y }],
+      // a solid arrowhead on the bubble's looking side: from the bubble's sides out to a point
+      arrow: [{ x: c.x + u.x * R, y: c.y + u.y * R }, { x: c.x + n.x * R * 1.75, y: c.y + n.y * R * 1.75 }, { x: c.x - u.x * R, y: c.y - u.y * R }] })),
+  };
+}
+export function calloutGeom(e, S) {
+  const R = CALLOUT_R * S; const c = e.c, b = e.b; const d = dist(c, b) || 1e-9; const u = { x: (b.x - c.x) / d, y: (b.y - c.y) / d };
+  const circ = (o, r) => { const n = 48; const pts = []; for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; pts.push({ x: o.x + r * Math.cos(a), y: o.y + r * Math.sin(a) }); } return pts; };
+  const leader = d > e.r + R ? [{ x: c.x + u.x * e.r, y: c.y + u.y * e.r }, { x: b.x - u.x * R, y: b.y - u.y * R }] : null;
+  return { R, area: circ(c, e.r), bubble: circ(b, R), divider: [{ x: b.x - R, y: b.y }, { x: b.x + R, y: b.y }], leader };
+}
 export const imgCorners = (e) => { const c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0); return [[0, 0], [e.w, 0], [e.w, e.h], [0, e.h]].map(([x, y]) => ({ x: e.p.x + x * c - y * s, y: e.p.y + x * s + y * c })); };
 export const plantR = (e) => (e.d || env.plant(e.plant)?.d || 120) / 2;
 
@@ -166,6 +192,7 @@ export function entBox(e, syms, S = 48) {
     case 'hatch': return bboxPts(e.loops.flat());
     case 'plant': { const R = plantR(e); return { x0: e.p.x - R, y0: e.p.y - R, x1: e.p.x + R, y1: e.p.y + R }; }
     case 'image': return bboxPts(imgCorners(e));
+    case 'callout': { const R = CALLOUT_R * S; if (e.kind === 'section') { const g = sectionGeom(e, S); return bboxPts([e.p1, e.p2, ...g.bubbles.flatMap((b) => [...b.ring, b.arrow[1]])]); } return { x0: Math.min(e.c.x - e.r, e.b.x - R), y0: Math.min(e.c.y - e.r, e.b.y - R), x1: Math.max(e.c.x + e.r, e.b.x + R), y1: Math.max(e.c.y + e.r, e.b.y + R) }; }
     case 'insert': { const ps = prims(e, syms).flatMap((p) => (p.k === 's' ? [p.a, p.b] : tess(p, 0.3))); const s = syms[e.sym]; const tx = s ? s.ents.filter((x) => x.t === 'text').map((t) => xform(t, e.m).p) : []; return ps.length || tx.length ? bboxPts([...ps, ...tx]) : bboxPts([ap(e.m, P(0, 0))]); }
   }
   return { x0: 0, y0: 0, x1: 0, y1: 0 };
@@ -226,6 +253,7 @@ export function xform(e, m) {
     case 'insert': c.m = mMul(m, e.m); break;
     case 'plant': { c.p = T(e.p); c.rot = (e.rot || 0) + (det(m) < 0 ? -rot : rot); if (Math.abs(k - 1) > 1e-6) c.d = plantR(e) * 2 * k; break; }
     case 'image': { c.p = T(e.p); c.rot = (e.rot || 0) + rot; c.w = e.w * k; c.h = e.h * k; break; }
+    case 'callout': if (e.kind === 'section') { c.p1 = T(e.p1); c.p2 = T(e.p2); if (det(m) < 0) c.side = -(e.side || 1); } else { c.c = T(e.c); c.b = T(e.b); c.r = e.r * k; } break;
   }
   return c;
 }
@@ -243,6 +271,7 @@ export function grips(e) {
     case 'insert': return [{ p: ap(e.m, P(0, 0)), k: 'ins' }];
     case 'plant': return [{ p: e.p, k: 'p' }, { p: P(e.p.x + plantR(e), e.p.y), k: 'r' }];
     case 'image': { const q = imgCorners(e); return [{ p: q[0], k: 'p' }, { p: q[2], k: 'sz' }]; }
+    case 'callout': return e.kind === 'section' ? [{ p: e.p1, k: 'p1' }, { p: e.p2, k: 'p2' }] : [{ p: e.c, k: 'c' }, { p: P(e.c.x + e.r, e.c.y), k: 'r' }, { p: e.b, k: 'b' }];
   }
   return [];
 }
@@ -257,6 +286,7 @@ export function setGrip(e, g, q) {
     case 'dim': c[g.k] = q; break;
     case 'insert': { const o = ap(e.m, P(0, 0)); c.m = mMul(mT(q.x - o.x, q.y - o.y), e.m); break; }
     case 'plant': if (g.k === 'p') c.p = q; else c.d = Math.max(2, dist(q, e.p) * 2); break;
+    case 'callout': if (g.k === 'p1' || g.k === 'p2') c[g.k] = q; else if (g.k === 'c') c.c = q; else if (g.k === 'b') c.b = q; else c.r = Math.max(1e-3, dist(q, e.c)); break;
     case 'image': if (g.k === 'p') c.p = q; else { const a = e.rot || 0; const lx = (q.x - e.p.x) * Math.cos(a) + (q.y - e.p.y) * Math.sin(a); const w = Math.max(1, lx); c.h = e.h * (w / e.w); c.w = w; } break;
   }
   return c;
@@ -282,6 +312,8 @@ export function hitDist(e, q, syms, S) {
   if (e.t === 'dim') { const g = dimGeom(e, S); return Math.min(hitDist(g.text, q, syms, S), ...g.segs.map(([a, b]) => segDist(q, a, b))); }
   if (e.t === 'leader') { let d = Infinity; for (let i = 0; i < e.pts.length - 1; i++) d = Math.min(d, segDist(q, e.pts[i], e.pts[i + 1])); if (e.text) d = Math.min(d, hitDist(leaderText(e, S), q, syms, S)); return d; }
   if (e.t === 'hatch') { let inside = false; for (const l of e.loops) if (polyContains(l, q)) inside = !inside; if (inside) return 0; return Math.min(...e.loops.flatMap((l) => edgesOf(l).map(([a, b]) => segDist(q, a, b)))); }
+  if (e.t === 'callout' && e.kind === 'section') { const g = sectionGeom(e, S); let d = segDist(q, e.p1, e.p2); for (const b of g.bubbles) d = Math.min(d, Math.max(0, dist(q, b.c) - g.R)); return d; }
+  if (e.t === 'callout') { const g = calloutGeom(e, S); const db = dist(q, e.b); if (db <= g.R) return 0; let d = Math.min(db - g.R, Math.abs(dist(q, e.c) - e.r)); if (g.leader) d = Math.min(d, segDist(q, g.leader[0], g.leader[1])); return d; }
   if (e.t === 'image') { const c = imgCorners(e); if (polyContains(c, q)) return 0; return Math.min(...edgesOf(c).map(([a, b]) => segDist(q, a, b))); }
   if (e.t === 'plant') { const d = dist(q, e.p); const R = plantR(e); return d < R ? Math.min(Math.abs(d - R), R * 0.02 + 1e-6) : d - R; }
   if (e.t === 'insert') { const s = syms[e.sym]; let d = Math.min(Infinity, ...prims(e, syms).map((p) => primDist(q, p))); if (s) for (const se of s.ents) if (se.t !== 'line' && se.t !== 'pline' && se.t !== 'circle' && se.t !== 'arc') d = Math.min(d, hitDist(xform(se, e.m), q, syms, S)); return d; }
@@ -495,6 +527,29 @@ export function drawList(dw, syms, S, opts = {}) {
         if (opts.tags) out.texts.push({ t: 'text', p: { x: c.x, y: c.y - (3 / 32) * S * 0.4 }, text: pl.code, size: 3 / 32, rot: 0, align: 'center', font: 'sans', sheet, anno: true });
         break;
       }
+      case 'callout': {
+        if (opts.inView && e.target === opts.inView) break; // not inside the view it points to
+        const ee = m ? xform(e, m) : e; const pen = e.pen || 'f'; const L = env.callout(e.target) || { num: '?', sheet: '?' };
+        const labels = (bb, R) => {
+          out.texts.push({ t: 'text', p: { x: bb.x, y: bb.y + R * 0.22 }, text: String(L.num ?? '?'), size: Math.min(0.12, (CALLOUT_R * 1.6) / Math.max(1, String(L.num ?? '?').length * 0.62)), rot: 0, align: 'center', font: 'sans', bold: true, sheet, anno: true, callout: true });
+          out.texts.push({ t: 'text', p: { x: bb.x, y: bb.y - R * 0.62 }, text: String(L.sheet ?? '?'), size: Math.min(0.075, (CALLOUT_R * 1.7) / Math.max(1, String(L.sheet ?? '?').length * 0.6)), rot: 0, align: 'center', font: 'sans', sheet, anno: true, callout: true });
+        };
+        if (e.kind === 'section') {
+          const g = sectionGeom(ee, S);
+          out.strokes.push({ pts: g.line, pen: e.pen || 'm', lt: 'center', sheet, anno: true, callout: true });
+          for (const b of g.bubbles) {
+            out.fills.push({ loops: [b.arrow], sheet, color: '#1f2326', anno: true, callout: true }, { loops: [b.ring], sheet, color: '#ffffff', anno: true, callout: true });
+            out.strokes.push({ pts: b.ring, pen, lt: 'solid', sheet, anno: true, callout: true }, { pts: b.divider, pen, lt: 'solid', sheet, anno: true, callout: true });
+            labels(b.c, g.R);
+          }
+          break;
+        }
+        const g = calloutGeom(ee, S);
+        out.strokes.push({ pts: g.area, pen, lt: 'dashed', sheet, anno: true, callout: true }, { pts: g.bubble, pen, lt: 'solid', sheet, anno: true, callout: true }, { pts: g.divider, pen, lt: 'solid', sheet, anno: true, callout: true });
+        if (g.leader) out.strokes.push({ pts: g.leader, pen, lt: 'solid', sheet, anno: true, callout: true });
+        labels(ee.b, g.R);
+        break;
+      }
       case 'image': { if (m) break; out.images.push({ p: e.p, w: e.w, h: e.h, rot: e.rot || 0, src: e.src, op: e.op ?? 1, sheet, id: e.id }); break; }
       case 'insert': {
         if (depth > 4) break; const s = syms[e.sym]; if (!s) break; const mm = m ? mMul(m, e.m) : e.m;
@@ -506,7 +561,7 @@ export function drawList(dw, syms, S, opts = {}) {
   if (opts.tags === undefined) opts = { ...opts, tags: !!dw.plantTags };
   for (const e of dw.ents) {
     const sh = sheets.get(e.sheet); if (!sh || sh.hidden || hidden.has(sh.id)) continue;
-    if (opts.noAnno && (e.t === 'text' || e.t === 'dim' || e.t === 'leader' || e.t === 'hatch')) continue;
+    if (opts.noAnno && (e.t === 'text' || e.t === 'dim' || e.t === 'leader' || e.t === 'hatch' || e.t === 'callout')) continue;
     visit(e, null, e.sheet, sh.pen || 'm', sh.lt || 'solid', 0);
   }
   return out;

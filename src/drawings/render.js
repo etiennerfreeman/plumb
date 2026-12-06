@@ -82,22 +82,22 @@ export function paintLists(g, L, X, v, S, pens, color) {
 // it: sheet item { x, y, w, h, scale, cx, cy }; painter from sheets/paint.js
 export function paintDrawingItem(Pn, it, dw, syms, pens) {
   const S = it.scale || dw.scale || 48;
-  const list = drawList(dw, syms, S, { hidden: it.hidden });
+  const list = drawList(dw, syms, S, { hidden: it.hidden, inView: it.id }); // (a callout isn't shown inside the view it points to)
   const box = { x0: it.x, y0: it.y, x1: it.x + it.w, y1: it.y + it.h };
   const toP = (p) => ({ x: it.x + it.w / 2 + (p.x - it.cx) / S, y: it.y + it.h / 2 - (p.y - it.cy) / S });
   const color = it.color || '#1d1f21';
   for (const im of list.images) paintSheetImage(Pn, im, toP, box, S);
   for (const f of list.fills) {
-    for (const l of f.loops) { const pts = l.map(toP); if (pts.every((p) => inBox(box, p))) Pn.poly(pts, { fill: f.color === '#1f2326' ? color : f.color, closed: true }); }
+    for (const l of f.loops) { const pts = l.map(toP); if (f.callout || pts.every((p) => inBox(box, p))) Pn.poly(pts, { fill: f.color === '#1f2326' ? color : f.color, closed: true }); }
   }
   for (const s of list.strokes) {
     const sw = penMM(pens, s.pen) / 25.4; const pat = LTYPES[s.lt]?.d;
     const pts = s.pts.map(toP);
     const pieces = pat ? dashPolyline(pts, pat) : [pts];
-    for (const pc of pieces) for (const run of clipPolyline(pc, box)) Pn.poly(run, { stroke: color, sw, cap: 'round' });
+    for (const pc of pieces) for (const run of s.callout ? [pc] : clipPolyline(pc, box)) Pn.poly(run, { stroke: color, sw, cap: 'round' }); // marks may reach past the frame
   }
   for (const t of list.texts) {
-    const p = toP(t.p); if (!inBox(box, p)) continue;
+    const p = toP(t.p); if (!t.callout && !inBox(box, p)) continue;
     const ang = -((t.rot || 0) * 180) / Math.PI; const rad = (ang * Math.PI) / 180;
     textLines(t).forEach((line, i) => {
       const dy = i * t.size * 1.45; const q = { x: p.x - Math.sin(rad) * dy, y: p.y + Math.cos(rad) * dy };

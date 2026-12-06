@@ -7,7 +7,7 @@
 //   3. add a test in test/unit/fileformat.test.mjs with a small file in the old shape
 // Migrations only ever move forward one step, and must work on files that are missing optional parts.
 
-export const FORMAT = 4;
+export const FORMAT = 6;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -37,6 +37,12 @@ export const MIGRATIONS = {
   // nothing to convert; the bump is so an older Plumb or share viewer says it's out of date instead of quietly
   // showing a part as the whole drawing.
   3: () => {},
+  // 4 → 5: detail tags in drawings (ents with t: 'callout', kind 'detail', linked to a sheet item by target).
+  // Nothing to convert; an older Plumb or share viewer would trip over the new object type, so they're told to update.
+  4: () => {},
+  // 5 → 6: section marks (callouts with kind 'section': p1, p2, side, depth). A format-5 viewer would draw them as
+  // detail tags and fail, so it's told to update instead.
+  5: () => {},
 };
 
 export class NewerFileError extends Error {

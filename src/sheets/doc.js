@@ -5,6 +5,9 @@ export const PAPER = {
   arch12: { label: '12 × 18', w: 18, h: 12 },
   archD: { label: '24 × 36', w: 36, h: 24 },
 };
+// the paper a sheet prints on, for title blocks ("Print on 11 × 17"): scales are only true at this size
+export const PAPER_SHORT = { letter: '8½ × 11', tabloid: '11 × 17', arch12: '12 × 18', archD: '24 × 36' };
+export const paperOf = (page) => PAPER_SHORT[page?.size] || PAPER_SHORT.tabloid;
 export function pageSize(page) {
   const p = PAPER[page.size] || PAPER.tabloid;
   return page.orient === 'portrait' ? { w: p.h, h: p.w } : { w: p.w, h: p.h };
@@ -41,7 +44,7 @@ export const TEXT_STYLES = {
   hand: { label: 'Handwritten', font: 'hand', size: 14, bold: false, caps: false, color: '#2b2926' },
 };
 
-export const FIELDS = ['Project', 'Client', 'Address', 'Company', 'Designer', 'Phone', 'Email', 'Sheet title', 'Sheet number', 'Date', 'Scale', 'Page', 'Pages'];
+export const FIELDS = ['Project', 'Client', 'Address', 'Company', 'Designer', 'Phone', 'Email', 'Sheet title', 'Sheet number', 'Date', 'Scale', 'Paper', 'Page', 'Pages'];
 export const INFO_FIELDS = [['project', 'Project'], ['client', 'Client'], ['address', 'Address'], ['company', 'Company'], ['designer', 'Designer'], ['phone', 'Phone'], ['email', 'Email'], ['date', 'Date']];
 
 let n = 0;
@@ -60,6 +63,7 @@ export function resolveFields(text, c) {
       case 'sheet title': return c.page?.name || '';
       case 'sheet number': return c.page?.number || String((c.index ?? 0) + 1); // blank: its position
       case 'scale': return c.scale || '';
+      case 'paper': return paperOf(c.page);
       case 'page': return String((c.index ?? 0) + 1);
       case 'pages': return String(c.count ?? 1);
       default: return m;
@@ -162,7 +166,7 @@ export const STARTERS = {
       T(14.2, 8.62, 1.1, 'Date', 'label', { pinX: 'end', pinY: 'end' }),
       T(14.2, 8.8, 1.1, '{Date}', 'body', { size: 8, pinX: 'end', pinY: 'end' }),
       T(15.4, 8.62, 1.1, 'Scale', 'label', { pinX: 'end', pinY: 'end' }),
-      T(15.4, 8.8, 1.1, '{Scale}', 'body', { size: 8, pinX: 'end', pinY: 'end' }),
+      T(15.4, 8.8, 1.1, '{Scale}\nPrint on {Paper}', 'body', { size: 8, pinX: 'end', pinY: 'end' }),
       L(14, 9.3, 16.625, 9.3, { pinX: 'end', pinY: 'end' }),
       T(14.2, 9.36, 1.4, '{Sheet number}', 'title', { size: 34, pinX: 'end', pinY: 'end' }),
       T(15.3, 10.2, 1.15, '{Page} of {Pages}', 'note', { size: 7, align: 'right', pinX: 'end', pinY: 'end' }),
@@ -183,7 +187,7 @@ export const STARTERS = {
       T(5.45, 10.0, 4.9, '{Address}  ·  {Client}', 'note', { size: 7.5, pinX: 'start', pinY: 'end' }),
       T(10.8, 9.45, 3.3, 'Sheet', 'label', { pinX: 'end', pinY: 'end' }),
       T(10.8, 9.62, 3.3, '{Sheet title}', 'heading', { size: 12, pinX: 'end', pinY: 'end' }),
-      T(10.8, 10.05, 3.3, '{Date}   ·   Scale {Scale}', 'note', { size: 7.5, pinX: 'end', pinY: 'end' }),
+      T(10.8, 10.05, 3.3, '{Date}   ·   Scale {Scale}   ·   Print on {Paper}', 'note', { size: 7.5, pinX: 'end', pinY: 'end' }),
       T(14.5, 9.4, 1.95, '{Sheet number}', 'title', { size: 30, pinX: 'end', pinY: 'end' }),
       T(14.5, 10.22, 1.95, '{Page} of {Pages}', 'note', { size: 7, pinX: 'end', pinY: 'end' }),
     ],
@@ -196,7 +200,7 @@ export const STARTERS = {
       T(12.1, 9.1, 3, '{Project}', 'heading', { size: 12, pinX: 'end', pinY: 'end' }),
       T(12.1, 9.47, 3, '{Sheet title}', 'body', { size: 9, pinX: 'end', pinY: 'end' }),
       T(12.1, 9.95, 3, '{Company}  ·  {Date}', 'note', { size: 7, pinX: 'end', pinY: 'end' }),
-      T(12.1, 10.2, 3, 'Scale {Scale}', 'note', { size: 7, pinX: 'end', pinY: 'end' }),
+      T(12.1, 10.2, 3, 'Scale {Scale}  ·  Print on {Paper}', 'note', { size: 7, pinX: 'end', pinY: 'end' }),
       T(15.3, 9.15, 1.2, '{Sheet number}', 'title', { size: 26, align: 'center', pinX: 'end', pinY: 'end' }),
       T(15.3, 10.2, 1.2, '{Page} of {Pages}', 'note', { size: 7, align: 'center', pinX: 'end', pinY: 'end' }),
     ],
@@ -241,3 +245,12 @@ export function contentBox(doc, page) {
 // architectural drawing types for views and drawings on sheets. None by default: plenty of Plumb work is concept or fun.
 export const VTYPES = [['', 'None'], ['plan', 'Plan'], ['section', 'Section'], ['elevation', 'Elevation'], ['detail', 'Detail']];
 export const vtypeName = (v) => (VTYPES.find(([k]) => k === v) || [, ''])[1];
+
+// title blocks made before the paper size was shown get it next to their scale, once (doc.paperNoted), so a
+// title block someone has since edited to leave it out isn't changed again
+export function notePaper(doc) {
+  if (!doc?.template || doc.paperNoted) return false; doc.paperNoted = true;
+  const items = doc.template.items || []; if (items.some((it) => /\{paper\}/i.test(it.text || ''))) return false;
+  const t = items.find((it) => it.type === 'text' && /\{scale\}/i.test(it.text || '')); if (!t) return false;
+  t.text = t.text.trim().toLowerCase() === '{scale}' ? `${t.text}\nPrint on {Paper}` : `${t.text}  ·  Print on {Paper}`; return true;
+}

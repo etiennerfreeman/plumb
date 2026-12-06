@@ -1,6 +1,7 @@
 // AutoCAD-style commands as generators. Each `yield` asks the editor for input (a point, a selection, a value...).
 import * as G from './geom.js';
 import * as GR from './groups.js';
+import { linkDialog } from '../callouts.js';
 import { formatLength, parseLength } from '../units.js';
 import { MeshData } from '../mesh.js';
 import * as THREE from 'three';
@@ -430,6 +431,24 @@ export function* UNGROUP(ed) {
   let freed = []; ed.commit('Ungroup', () => { for (const g of groups) freed.push(...GR.ungroup(ed.dw, g)); });
   ed.sel = new Set(freed.map((e) => e.id)); ed.msg(`${groups.length} group${groups.length > 1 ? 's' : ''} taken apart.`);
 }
+// a detail tag: circle the area, then place the bubble; then pick the view it points to (or place one)
+export function* DETAILTAG(ed) {
+  const c = yield ed.reqPoint('Detail tag: center of the area to detail:'); if (!c || c.option) return;
+  const q = yield ed.reqPoint('Radius of the area (click or type):', { base: c, number: true, length: true, preview: (p) => [{ t: 'circle', c, r: Math.max(1e-3, dist(p, c)) }] }); if (!q || q.option) return;
+  const r = q.value != null ? q.value : dist(q, c); if (!(r > 0)) return;
+  const b = yield ed.reqPoint('Where the tag goes:', { base: c, preview: (p) => [{ t: 'callout', kind: 'detail', c, r, b: p }] }); if (!b || b.option) return;
+  let e; ed.commit('Detail tag', () => { e = ed.add({ t: 'callout', kind: 'detail', c, r, b }); });
+  ed.end(); linkDialog(ed.ui, ed.app, e, { fresh: true });
+}
+// a section mark: the cut line, then the side you look toward; then the section view it points to
+export function* SECTIONMARK(ed) {
+  const a = yield ed.reqPoint('Section mark: start of the cut line:'); if (!a || a.option) return;
+  const b = yield ed.reqPoint('End of the cut line:', { base: a, preview: (q) => [{ t: 'callout', kind: 'section', p1: a, p2: q, side: 1 }] }); if (!b || b.option || dist(a, b) < 1e-6) return;
+  const sideOf = (q) => ((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x) >= 0 ? 1 : -1);
+  const q = yield ed.reqPoint('Click the side you’re looking toward:', { noSnap: true, preview: (p) => [{ t: 'callout', kind: 'section', p1: a, p2: b, side: sideOf(p) }] }); if (!q || q.option) return;
+  let e; ed.commit('Section mark', () => { e = ed.add({ t: 'callout', kind: 'section', p1: a, p2: b, side: sideOf(q), depth: null }); });
+  ed.end(); linkDialog(ed.ui, ed.app, e, { fresh: true });
+}
 export function* ERASE(ed) { const sel = yield* selection(ed); if (sel.length) ed.commit('Erase', () => sel.forEach((e) => ed.remove(e))); }
 export function* EXPLODE(ed) {
   const sel = yield* selection(ed); let n = 0;
@@ -725,7 +744,7 @@ export const COMMANDS = {
   MOVE: { fn: MOVE, alias: ['M'], label: 'Move' }, COPY: { fn: COPY, alias: ['CO', 'CP', 'ARRAY', 'AR', 'ARRAYRECT', 'ARRAYPATH'], label: 'Copy' }, ROTATE: { fn: ROTATE, alias: ['RO'], label: 'Rotate' },
   SCALE: { fn: SCALE, alias: ['SC'], label: 'Scale' }, SCALEIMAGE: { fn: SCALEIMAGE, alias: ['SCI'], label: 'Scale image' }, MIRROR: { fn: MIRROR, alias: ['MI'], label: 'Mirror' }, OFFSET: { fn: OFFSET, alias: ['O'], label: 'Offset' },
   TRIM: { fn: TRIM, alias: ['TR'], label: 'Trim' }, EXTEND: { fn: EXTEND, alias: ['EX'], label: 'Extend' }, FILLET: { fn: FILLET, alias: ['F'], label: 'Fillet' },
-  ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, GROUP: { fn: GROUP, alias: ['G'], label: 'Group' }, UNGROUP: { fn: UNGROUP, alias: ['UG'], label: 'Ungroup' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
+  ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, GROUP: { fn: GROUP, alias: ['G'], label: 'Group' }, DETAILTAG: { fn: DETAILTAG, alias: ['DT'], label: 'Detail tag' }, SECTIONMARK: { fn: SECTIONMARK, alias: ['SM'], label: 'Section mark' }, UNGROUP: { fn: UNGROUP, alias: ['UG'], label: 'Ungroup' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
   DIST: { fn: DIST, alias: ['DI', 'DISTANCE', 'MEASURE', 'MEA', 'MEASUREGEOM'], label: 'Measure distance' },
   AREA: { fn: AREA, alias: ['AA'], label: 'Measure area' }, ID: { fn: ID, alias: [], label: 'Point coordinates' },
   TEXT: { fn: TEXT, alias: ['T', 'DT', 'MT', 'MTEXT', 'DTEXT'], label: 'Text' }, DIMLINEAR: { fn: DIMLINEAR, alias: ['DLI', 'DIM', 'DIMENSION', 'DIMHOR', 'DIMVER'], label: 'Linear dimension' },

@@ -43,6 +43,22 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
   - Callouts can be placed before their view ("?"), offer "Place view on a sheet", and hide inside their own target view.
   - Links use a fixed view ID, so add "Move to sheet", and pasting keeps the ID when the original is gone.
   - Groups in use are protected: Entity Info lists their uses, and ungroup/erase/delete-drawing ask first, offering to switch those uses to the whole drawing.
+- Title blocks show the paper to print on (Founder's request, 2026-12-06): a `{Paper}` field ("11 × 17", from `PAPER_SHORT`) sits next to the scale in all three starter title blocks ("Print on 11 × 17"). Older documents get "Print on {Paper}" added to their scale text once (`notePaper`, flag `doc.paperNoted`), so a user who removes it later isn't overridden.
+- Fixed view IDs: "Move to sheet…" (panel, right-click, view menu) moves items to another or a new sheet, keeping their ids and positions and renumbering a `vnum` already taken there. Pasting keeps an item's id when nothing in the document has it any more (cut and paste). Callouts will link by these ids.
+- Detail tags in Drawings (step 2, 2026-12-06): command DETAILTAG (`DT`, toolbar Annotate). Click the area's centre, then its radius (click or type), then where the bubble goes. A card then links it to a typed view, places a new detail view (a drawing item centred on the area at the largest standard scale that fits it in 3.5″, typed Detail and numbered), or leaves it unlinked.
+  - Entity `{ t: 'callout', kind: 'detail', c, r, b, target }`. Geometry is `G.calloutGeom`: a dashed area circle, a leader, and a split bubble `CALLOUT_R` = 0.22″ on paper at the print scale.
+  - The bubble texts come from `env.callout(target)`, which main.js sets to `resolveTarget` in src/callouts.js. They're looked up at draw time, so renumbering or moving views and sheets keeps them right; "?" when unlinked or the view is gone.
+  - A tag isn't drawn inside the view it points to (`drawList` opt `inView`, passed by sheet drawing items).
+  - Double-click jumps to the view (`goToView`) or opens the link card. Right-click and Entity Info have Go to view / Link. Double-clicking a grip now cancels the grip drag, so double-clicks on a bubble's centre work.
+  - 3D placements cache drawing geometry by drawing version, so a tag's numbers in Models update the next time that drawing changes.
+- Section marks (2026-12-06, built ahead of the plan at the Founder's request: "draw the line on the elevation where the section was taken"):
+  - **In Sheets:** the Section mark tool (`secmark`). Click on a drawing where the cut starts, then where it ends (it straightens within 8°, or always with Shift), then the side you're looking toward. A link card opens, offering section-typed views first.
+  - **Stored in the drawing, not the sheet** (as agreed with UI/UX): `sectionFromSheet` converts paper points through the item's scale and centre into drawing coordinates. The mark joins the item's part group (`grp = it.dgroup`), so it shows in that part's views and moves with it.
+  - **In Drawings:** SECTIONMARK (`SM`). Click two points, then a side.
+  - Entity `{ t: 'callout', kind: 'section', p1, p2, side, depth: null, target }`. `side` +1 means it looks to the left of p1→p2 in drawing coordinates. `sectionGeom` draws a center-line cut and, at each end, a split bubble with a solid arrowhead.
+  - The Sheets panel for a drawing lists its marks (Link… / Flip direction / Delete). Drawings has right-click → Flip direction.
+  - Callout strokes, fills and texts aren't clipped by a sheet item's frame (`callout` flag), since marks often reach past it.
+- File format 6 (2026-12-06) adds section marks. File format 5 added detail tags. Redeploy the viewer.
 - File format 4 (2026-12-05) covers groups, sent parts and drawing types. Rule from now on: any new saved field that reaches shared models bumps the format, and the reply says to redeploy the viewer.
 
 ## Sending part of a drawing (added 2026-12-05)
