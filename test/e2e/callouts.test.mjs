@@ -115,11 +115,17 @@ async function railingSheet(page) {
 }
 const svgText = (page) => page.evaluate(() => plumb.sheets.svg.textContent);
 
-test('Sheets: draw a section mark across the elevation and point it at the section view', async () => {
+test('Sheets: pick the drawing, then draw the cut starting outside it, and point it at the section view', async () => {
   const t = await app.open(); const { page, errors } = t; await railingSheet(page);
+  const cur = () => page.evaluate(() => getComputedStyle(plumb.sheets.stage).cursor);
+  assert.equal(await cur(), 'default', 'arrow while selecting');
   await page.click('[data-stool="secmark"]');
-  // the cut: across the middle post (x = 120″ in the drawing → 1 + 4.5 = 5.5″ on paper), top to bottom of the view
-  const a = await t.sheetPt(5.5, 1.3), b = await t.sheetPt(5.52, 3.7), side = await t.sheetPt(6.2, 2.5);
+  assert.match(await cur(), /^url\(/, 'a square: pick the drawing');
+  await t.click(await t.sheetPt(3, 2.5)); // picks the elevation; nothing is drawn yet
+  assert.deepEqual(await page.evaluate(() => [[...plumb.sheets.sel], plumb.model.drawings[0].ents.filter((x) => x.t === 'callout').length]), [['wElev'], 0]);
+  assert.equal(await cur(), 'crosshair', 'crosshair: draw the cut');
+  // the cut starts above the frame and ends below it, across the middle post (x = 120″ in the drawing → 5.5″ on paper)
+  const a = await t.sheetPt(5.5, 0.6), b = await t.sheetPt(5.52, 4.4), side = await t.sheetPt(6.2, 2.5);
   await t.click(a); await t.click(b); await t.click(side);
   await page.waitForSelector('.modal #co-to');
   assert.equal(await page.locator('#co-to').inputValue(), 'wSec', 'the section view is offered first');
@@ -127,6 +133,7 @@ test('Sheets: draw a section mark across the elevation and point it at the secti
   const e = await page.evaluate(() => plumb.model.drawings[0].ents.find((x) => x.t === 'callout'));
   assert.equal(e.kind, 'section'); assert.equal(e.target, 'wSec'); assert.equal(e.grp, 'gElev', 'it belongs to the elevation part');
   assert.ok(Math.abs(e.p1.x - 120) < 1 && Math.abs(e.p2.x - 120) < 1, `stored in drawing coordinates, straightened (${e.p1.x}, ${e.p2.x})`);
+  assert.ok(Math.abs(e.p1.y - (21 + 1.9 * 32)) < 0.5, `starts where clicked, outside the frame (${e.p1.y})`);
   assert.equal(e.side, 1, 'looking toward +x (side +1 = left of p1→p2 in the drawing, which runs downward here)');
   // both bubbles read 2 over A-501; it's not drawn inside the section view itself
   const bubbles = await page.evaluate(() => [...plumb.sheets.svg.querySelectorAll('text')].map((t) => t.textContent));
@@ -149,8 +156,12 @@ test('Sheets: a section mark must start on a drawing; Esc cancels; Drawings has 
   await page.click('[data-stool="secmark"]');
   await t.click(await t.sheetPt(12, 8)); // empty paper
   assert.match(await page.evaluate(() => document.body.innerText), /a section mark goes on the drawing it cuts through/);
-  await t.click(await t.sheetPt(5.5, 1.3)); await page.keyboard.press('Escape');
-  assert.equal(await page.evaluate(() => plumb.sheets.toolState), null);
+  // with the elevation already selected, the tool goes straight to drawing the cut
+  await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => plumb.sheets.tool), 'select', 'Esc leaves the tool');
+  await page.evaluate(() => { const S = plumb.sheets; S.sel = new Set(['wElev']); S.render(true); });
+  await page.click('[data-stool="secmark"]');
+  assert.equal(await page.evaluate(() => getComputedStyle(plumb.sheets.stage).cursor), 'crosshair');
+  await page.keyboard.press('Escape');
   // in Drawings: SM, two points, a side; link to the section view
   await page.evaluate(() => plumb.ui.setMode('drawings')); await page.waitForTimeout(300);
   await typ(page, 'SM', '60,-10', '60,60', '80,20');
@@ -158,5 +169,23 @@ test('Sheets: a section mark must start on a drawing; Esc cancels; Drawings has 
   const e = await page.evaluate(() => plumb.drawings.dw.ents.find((x) => x.t === 'callout' && x.kind === 'section'));
   assert.equal(e.target, 'wSec'); assert.equal(e.side, -1);
   assert.deepEqual(await bubble(page), ['2', 'A-501', '2', 'A-501']);
+  assert.deepEqual(errors, []);
+});
+
+test('cursors agree in every space: arrow when nothing is in progress, a square to pick, a crosshair to draw', async () => {
+  const t = await app.open(); const { page, errors } = t;
+  // Drawings: idle arrow; LINE draws its own crosshair (system cursor hidden); ERASE asks to pick (its own square)
+  await page.evaluate(() => plumb.ui.setMode('drawings')); await page.waitForTimeout(400);
+  const dw = () => page.evaluate(() => { plumb.drawings._draw(); return { cur: plumb.drawings.canvas.style.cursor, pick: plumb.drawings.picking() }; });
+  assert.deepEqual(await dw(), { cur: 'default', pick: false });
+  await typ(page, 'L'); assert.deepEqual(await dw(), { cur: 'none', pick: false });
+  await page.evaluate(() => plumb.drawings.cancel()); await page.evaluate(() => plumb.drawings.sel.clear());
+  await typ(page, 'E'); assert.deepEqual(await dw(), { cur: 'none', pick: true });
+  await page.evaluate(() => plumb.drawings.cancel()); assert.deepEqual(await dw(), { cur: 'default', pick: false });
+  // Models: Select is the arrow, Paint Bucket picks (square), Line draws (crosshair)
+  await page.evaluate(() => plumb.ui.setMode('model')); await page.waitForTimeout(400);
+  const mc = (tool) => page.evaluate((tool) => { plumb.setTool(tool); return getComputedStyle(document.querySelector('.viewport-canvas')).cursor; }, tool);
+  assert.equal(await mc('select'), 'default'); assert.match(await mc('paint'), /^url\(/); assert.equal(await mc('line'), 'crosshair');
+  await page.evaluate(() => plumb.setTool('select'));
   assert.deepEqual(errors, []);
 });

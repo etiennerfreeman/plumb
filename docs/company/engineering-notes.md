@@ -58,6 +58,11 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
   - Entity `{ t: 'callout', kind: 'section', p1, p2, side, depth: null, target }`. `side` +1 means it looks to the left of p1→p2 in drawing coordinates. `sectionGeom` draws a center-line cut and, at each end, a split bubble with a solid arrowhead.
   - The Sheets panel for a drawing lists its marks (Link… / Flip direction / Delete). Drawings has right-click → Flip direction.
   - Callout strokes, fills and texts aren't clipped by a sheet item's frame (`callout` flag), since marks often reach past it.
+- The Section mark tool's steps (Founder, 2026-12-06): first pick the drawing (square cursor; skipped if one drawing is already selected), then click anywhere, inside or outside it, to start the cut, then the end, then the side. Esc leaves the tool.
+- Cursors are consistent in every space (Founder, 2026-12-06): an **arrow** when nothing is in progress, a **square** when Plumb wants you to pick something, and a **crosshair** when drawing or placing.
+  - Drawings: idle is the system arrow (no drawn crosshair any more). The editor draws its own pickbox for select/pick prompts and its own crosshair for point prompts (system cursor hidden then). The Hand is grab.
+  - Models: Select is the arrow; Paint, Eraser, Divide and Edit-items-here are the square (`--cur-pick` in index.html); other tools are the crosshair; Orbit and Pan keep theirs.
+  - Sheets: Select is the arrow; the section mark's pick step is the square (`.sheets.picking`); other tools are the crosshair (Dimension and Label draw their own).
 - File format 6 (2026-12-06) adds section marks. File format 5 added detail tags. Redeploy the viewer.
 - File format 4 (2026-12-05) covers groups, sent parts and drawing types. Rule from now on: any new saved field that reaches shared models bumps the format, and the reply says to redeploy the viewer.
 

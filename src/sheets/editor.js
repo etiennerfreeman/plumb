@@ -34,7 +34,7 @@ const SICONS = {
 };
 const TOOLS = [['select', 'Select', 'Space'], ['view', 'View', 'W'], ['drawing', 'Drawing (vector, to scale)', 'G'], ['text', 'Text', 'T'], ['label', 'Label', 'L'], ['dimension', 'Dimension', 'D'], ['rect', 'Rectangle', 'R'], ['line', 'Line', 'N'], ['image', 'Image', 'I'], ['secmark', 'Section mark (on a drawing)', ''], ['symbol', 'Legend, north arrow, scale bar', '']];
 const HINTS = {
-  secmark: 'On a drawing: click where the cut starts, then where it ends (Shift keeps it straight), then click the side you’re looking toward. Then pick the section view it points to.',
+  secmark: 'Section mark: click where the cut starts (inside or outside the drawing), then where it ends (Shift keeps it straight), then the side you’re looking toward.',
   select: 'Click to select, drag to move. Double-click a view to orbit or pan it, a text or dimension to edit it, the title block to edit the template.',
   view: 'Drag a frame for a model view (or click for a default size). Pick its scene, style and scale in the panel.',
   drawing: 'Drag a frame for one of your 2D drawings. It prints as sharp vector line work at the scale you pick.',
@@ -304,6 +304,7 @@ export class Sheets {
     document.querySelectorAll('[data-stool]').forEach((b) => b.classList.toggle('on', b.dataset.stool === t));
     this.root.dataset.tool = t;
     $('hint').textContent = HINTS[t] || '';
+    if (t === 'secmark') this.secmarkStart(); else this.root.classList.remove('picking');
     if (t === 'symbol') this.ui.toast(`Placing: ${{ legend: 'materials legend', north: 'north arrow', scalebar: 'scale bar', plants: 'plant schedule', estimate: 'estimate table' }[this.symbol]}`);
     this.render();
   }
@@ -403,9 +404,21 @@ export class Sheets {
   }
   // ---------- section marks, drawn over a drawing on the sheet (stored in that drawing) ----------
   straight(a, p, e) { const dx = p.x - a.x, dy = p.y - a.y; const ang = Math.abs(Math.atan2(dy, dx)) % (Math.PI / 2); const near = Math.min(ang, Math.PI / 2 - ang) < (8 * Math.PI) / 180; if (!(e?.shiftKey || near)) return p; return Math.abs(dx) > Math.abs(dy) ? { x: p.x, y: a.y } : { x: a.x, y: p.y }; }
+  // step 1 picks the drawing (square cursor); then click anywhere, inside or outside it, to start the cut
+  secmarkStart() {
+    const one = this.sel.size === 1 ? this.byId([...this.sel][0]) : null;
+    this.toolState = one?.type === 'drawing' ? { it: one } : { pick: true }; this.syncPicking();
+    $('hint').textContent = this.toolState.pick ? 'Section mark: click the drawing it cuts through.' : HINTS.secmark;
+  }
+  syncPicking() { this.root.classList.toggle('picking', this.tool === 'secmark' && !!this.toolState?.pick); }
   secmarkDown(p, e) {
-    const S = this.toolState;
-    if (!S) { const it = this.items().filter((i) => i.type === 'drawing' && this.inBox(p, i)).at(-1); if (!it) { this.ui.toast('Click on a drawing: a section mark goes on the drawing it cuts through.', 3500); return; } this.toolState = { it, a: p }; return; }
+    let S = this.toolState; if (!S) { this.secmarkStart(); S = this.toolState; }
+    if (S.pick) {
+      const it = this.items().filter((i) => i.type === 'drawing' && this.inBox(p, i)).at(-1);
+      if (!it) { this.ui.toast('Click a drawing: a section mark goes on the drawing it cuts through.', 3500); return; }
+      this.toolState = { it }; this.sel = new Set([it.id]); this.syncPicking(); $('hint').textContent = HINTS.secmark; this.render(true); return;
+    }
+    if (!S.a) { S.a = p; return; }
     if (!S.b) { const b = this.straight(S.a, p, e); if (Math.hypot(b.x - S.a.x, b.y - S.a.y) * this.z < 8) return; S.b = b; return; }
     const cross = (S.b.x - S.a.x) * (p.y - S.a.y) - (S.b.y - S.a.y) * (p.x - S.a.x); // paper y runs down: negative = left of a→b in the drawing
     const ent = sectionFromSheet(this.app, S.it, S.a, S.b, cross < 0 ? 1 : -1);
@@ -414,7 +427,7 @@ export class Sheets {
   }
   secmarkMove(p, e) {
     const S = this.toolState; const px = 1 / this.z; let pv = ''; const blue = '#1d63ff';
-    if (S && !S.b) { const q = this.straight(S.a, p, e); pv = `<line x1="${S.a.x}" y1="${S.a.y}" x2="${q.x}" y2="${q.y}" stroke="${blue}" stroke-width="${px * 2}" stroke-dasharray="${px * 10} ${px * 4} ${px * 2} ${px * 4}"/>`; }
+    if (S?.a && !S.b) { const q = this.straight(S.a, p, e); pv = `<line x1="${S.a.x}" y1="${S.a.y}" x2="${q.x}" y2="${q.y}" stroke="${blue}" stroke-width="${px * 2}" stroke-dasharray="${px * 10} ${px * 4} ${px * 2} ${px * 4}"/>`; }
     else if (S?.b) {
       const m = { x: (S.a.x + S.b.x) / 2, y: (S.a.y + S.b.y) / 2 }; const d = Math.hypot(S.b.x - S.a.x, S.b.y - S.a.y) || 1; const u = { x: (S.b.x - S.a.x) / d, y: (S.b.y - S.a.y) / d };
       const cross = u.x * (p.y - S.a.y) - u.y * (p.x - S.a.x); const n = cross < 0 ? { x: u.y, y: -u.x } : { x: -u.y, y: u.x }; const L = 0.35;
@@ -945,6 +958,7 @@ export class Sheets {
     if (e.key === 'Escape') {
       if (this.ui.closeMenus()) return true;
       if (this.adjust) { this.adjust = null; this.render(true); return true; }
+      if (this.tool === 'secmark') { this.setTool('select'); return true; }
       if (this.toolState) { this.toolState = null; this.preview = null; this.snapMark = null; this.render(); return true; }
       if (this.tool !== 'select') { this.setTool('select'); return true; }
       if (this.sel.size) { this.sel.clear(); this.render(true); return true; }

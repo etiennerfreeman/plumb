@@ -68,7 +68,7 @@ export class Drawings {
   // It doesn't end a command in progress: pan, then Esc / Enter / P (or the Hand button) and carry on where you were.
   setHand(on) {
     if (!!this.hand === !!on) return; this.hand = !!on; this.panDrag = null;
-    this.canvas.style.cursor = on ? 'grab' : ''; document.querySelectorAll('#draw-tools [data-cmd="PAN"]').forEach((b) => b.classList.toggle('on', this.hand));
+    this.canvas.style.cursor = on ? 'grab' : 'default'; document.querySelectorAll('#draw-tools [data-cmd="PAN"]').forEach((b) => b.classList.toggle('on', this.hand));
     this.msg(on ? '<Pan: drag to move the view. Scroll to zoom. Esc or Enter when done.>' : '<Pan off.>'); this.draw();
   }
   // the group being edited (double-clicked open), or null for the drawing itself
@@ -755,18 +755,19 @@ export class Drawings {
       g.stroke(); this.tip(SNAP_NAME[tr.kind], s);
     } else if (!(req?.kind === 'point' && (tr?.paths || req.keepTip))) this.tip(null);
     // crosshair
-    if (this.mouse && !this.panDrag && !this.hand) {
+    const drawn = !!req && !this.hand && (this.picking() || req.kind === 'point'); // otherwise the plain arrow
+    if (!this.hand) { const cur = drawn ? 'none' : 'default'; if (this.canvas.style.cursor !== cur) this.canvas.style.cursor = cur; }
+    if (this.mouse && !this.panDrag && drawn) {
       g.strokeStyle = '#3a3f44'; g.lineWidth = 1;
       if (this.picking()) { g.strokeRect(this.mouse.x - 4.5, this.mouse.y - 4.5, 9, 9); } // asked to select something: just the pickbox, like AutoCAD
       else {
         const s = req?.kind === 'point' && tr ? this.toScreen(tr.p) : this.mouse; const arm = 30;
         g.beginPath(); g.moveTo(s.x - arm, s.y); g.lineTo(s.x + arm, s.y); g.moveTo(s.x, s.y - arm); g.lineTo(s.x, s.y + arm); g.stroke();
-        if (!req) g.strokeRect(this.mouse.x - 4, this.mouse.y - 4, 8, 8);
       }
     }
   }
   // a prompt that wants an object, not a point
-  picking() { const r = this.req; return !!r && (r.kind === 'select' || r.kind === 'pick' || r.pickObj); }
+  picking() { const r = this.req; return !!(r && (r.kind === 'select' || r.kind === 'pick' || r.pickObj)); }
   tip(text, at) { const t = $('draw-tip'); if (!text) { t.hidden = true; return; } t.hidden = false; t.textContent = text; t.style.left = at.x + 14 + 'px'; t.style.top = at.y + 14 + 'px'; }
 
   // ---------- toolbar + panels ----------
