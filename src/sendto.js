@@ -4,16 +4,21 @@ import * as THREE from 'three';
 import * as G from './drawings/geom.js';
 import { contentBox } from './sheets/doc.js';
 import { serializeTree, importTree } from './components.js';
+import * as GR from './drawings/groups.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function sendMenu(ui, app, x, y) {
   const m = app.model; const others = m.models.filter((x) => x.id !== m.activeModel);
   if (app.mode === 'drawings') {
-    const dw = app.drawings.dw; const dws = (m.drawings || []).filter((d) => d.id !== dw?.id);
+    const dw = app.drawings.dw; const dws = (m.drawings || []).filter((d) => d.id !== dw?.id); const n = app.drawings.sel.size;
+    const what = n ? `the ${n} selected object${n > 1 ? 's' : ''}` : '';
     ui.menu(x, y, [
-      { label: 'Model: place this drawing in 3D', run: () => drawingToModel(ui, app) },
-      { label: 'Sheets: put this drawing on a sheet…', run: () => drawingToSheets(ui, app) },
+      // just what's selected (stays linked to the drawing), or a hint how to send part of it
+      ...(n ? [{ label: `Model: place ${what} in 3D`, run: () => sendSelection(ui, app, 'model') }, { label: `Sheets: put ${what} on a sheet…`, run: () => sendSelection(ui, app, 'sheets') }, '-']
+        : [{ label: 'To send just part of this drawing, select it first', disabled: true }, '-']),
+      { label: 'Model: place this whole drawing in 3D', run: () => drawingToModel(ui, app) },
+      { label: 'Sheets: put this whole drawing on a sheet…', run: () => drawingToSheets(ui, app) },
       { label: dws.length ? 'Another drawing: copy its line work…' : 'Another drawing (make a second drawing first)', disabled: !dws.length, run: () => drawingToDrawing(ui, app) },
     ]);
     return;
@@ -73,24 +78,40 @@ function modelToModel(ui, app) {
 }
 
 // ---------- from Drawings ----------
-function drawingToModel(ui, app) {
+// part of a drawing: the selection becomes a group (or is one already) and only that group is shown where it's sent.
+// It stays linked: edit the group in Drawings and the model or sheet follows.
+export function sendSelection(ui, app, where) {
+  const ed = app.drawings; const dw = ed.dw; const ents = [...ed.sel].map((id) => ed.ent(id)).filter(Boolean);
+  if (!ents.length) { ui.toast('Select the lines you want to send first.'); return; }
+  const fn = where === 'model' ? drawingToModel : drawingToSheets;
+  fn(ui, app, () => {
+    // made only once a destination is chosen; reuses the group when the selection is exactly one
+    const already = GR.exactGroup(dw, ents); const ctx = ed.ctx;
+    if (!already) app.begin('Group for sending');
+    const g = GR.groupForSend(dw, ents, `Part of ${dw.name}`, ctx); if (!already) ui.autosave();
+    ed.sel = new Set(GR.members(dw, g.id).map((e) => e.id));
+    return g.id;
+  }, ents.length);
+}
+
+function drawingToModel(ui, app, getPart = null, count = 0) {
   const m = app.model; const id = app.drawings.dw.id;
-  const go = (to) => { ui.setMode('model'); if (to && to !== m.activeModel) app.switchModel(to); app.startPlaceDrawing(id); };
+  const go = (to) => { const part = getPart ? getPart() : null; ui.setMode('model'); if (to && to !== m.activeModel) app.switchModel(to); app.startPlaceDrawing(id, part); };
   if (m.models.length < 2) { go(null); return; }
-  pick(ui, 'Place this drawing in a model', 'Model', [m.modelEntry(), ...m.models.filter((x) => x.id !== m.activeModel)].map((o) => ({ id: o.id, name: o.name })), 'Place',
+  pick(ui, count ? `Place the ${count} selected object${count > 1 ? 's' : ''} in a model` : 'Place this drawing in a model', 'Model', [m.modelEntry(), ...m.models.filter((x) => x.id !== m.activeModel)].map((o) => ({ id: o.id, name: o.name })), 'Place',
     '<div class="empty">Click in the model to set it down. Select it afterwards to pick its style (line work or marker plan), shadows and which sheets show.</div>', (to) => { go(to); });
 }
 
-function drawingToSheets(ui, app) {
+function drawingToSheets(ui, app, getPart = null, count = 0) {
   const dw = app.drawings.dw;
-  pick(ui, 'Put this drawing on a sheet', 'Sheet', pageOptions(app), 'Place drawing', `
+  pick(ui, count ? `Put the ${count} selected object${count > 1 ? 's' : ''} on a sheet` : 'Put this drawing on a sheet', 'Sheet', pageOptions(app), count ? 'Place selection' : 'Place drawing', `
     <div class="kv"><span class="k">Style</span><select id="st-style"><option value="line">Line work (vector)</option><option value="marker">Marker plan (rendered)</option></select></div>
     <div class="empty">It's fitted at a standard scale. Change scale, style, shadows and shown sheets in the panel.</div>`, (to, mm) => {
-    const style = mm.querySelector('#st-style').value;
-    ui.setMode('sheets'); const S = app.sheets; const page = goToPage(app, to, dw.name);
-    const cb = contentBox(S.doc, page); const it = { id: 'w' + Date.now().toString(36), type: 'drawing', x: cb.x + 0.3, y: cb.y + 0.3, w: cb.w - 0.6, h: cb.h - 1, drawingId: dw.id, scale: dw.scale || 48, cx: 0, cy: 0, hidden: [], frame: false, caption: dw.name, style };
+    const style = mm.querySelector('#st-style').value; const part = getPart ? getPart() : null; const name = part ? GR.group(dw, part)?.name || dw.name : dw.name;
+    ui.setMode('sheets'); const S = app.sheets; const page = goToPage(app, to, name);
+    const cb = contentBox(S.doc, page); const it = { id: 'w' + Date.now().toString(36), type: 'drawing', x: cb.x + 0.3, y: cb.y + 0.3, w: cb.w - 0.6, h: cb.h - 1, drawingId: dw.id, scale: dw.scale || 48, cx: 0, cy: 0, hidden: [], frame: false, caption: name, style, ...(part ? { dgroup: part } : {}) };
     S.begin('Send drawing to sheet'); S.fitDrawingScale(it); S.centerDrawing(it); page.items.push(it); S.sel = new Set([it.id]); S.done(true); S.renderPanel?.();
-    ui.toast(`“${dw.name}” placed on “${page.name}”.`, 4000);
+    ui.toast(part ? `“${name}” placed on “${page.name}”. It stays linked: edit that group in Drawings and the sheet follows.` : `“${dw.name}” placed on “${page.name}”.`, part ? 6000 : 4000);
   });
 }
 

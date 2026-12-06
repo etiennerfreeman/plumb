@@ -25,6 +25,35 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
 - Storage (src/drawings/groups.js): entities stay in the drawing's flat list, so drawing, snapping, placing in models, sheets and estimates work unchanged. A grouped entity carries `grp` (its innermost group); `dw.groups` holds `{ id, name, parent }`. There is no format bump: older Plumb ignores both fields and shows the pieces ungrouped.
 - `ed.ctx` is the open group. `visibleEnts(true)` (what's editable) is limited to it. A click selects whole "units" (`GR.unitIds`). Grips and pick-one commands (TRIM, OFFSET, FILLET…) only reach loose pieces at the current level. New entities join the open group (`ed.add`). Copies (COPY, ROTATE/SCALE copy, MIRROR, paste) get new groups through `GR.regrouper`. Empty groups are pruned in `changed()`.
 
+## Drawing types, numbers and view titles in Sheets (step 1 of the callout system, added 2026-12-05)
+- The plan, as agreed with the Founder:
+  1. Views get types and numbers.
+  2. Detail tags, linked to a view, with double-click to jump.
+  3. Section and elevation marks.
+  4. An index window: search and filter, references, problems.
+  5. A printable index table.
+  - Later: a section mark over a model plan generates the section view. Callout numbers are linked and automatic ("?" when unlinked). The look follows the common US standard. Steps 2 and on need UI/UX – Plumb feedback first (charter rule 3).
+- A model view or drawing on a sheet can have `vtype` ('plan' | 'section' | 'elevation' | 'detail'). There is none by default, since much Plumb work is concept or fun. `VTYPES` / `vtypeName` are in sheets/doc.js.
+- Typing one gives it `vnum`, the next free number on that sheet (`nextVnum`). It's editable; a duplicate is flagged in the panel. Duplicating gives the copy a new number, and so does pasting when the number is taken. Setting the type back to None removes both.
+- A typed item's caption becomes a US view title (`viewTitle` in sheets/paint.js): the view number alone in a circle (the sheet number was dropped, agreed 2026-12-05; split bubbles with a sheet number are for callouts), the title on a heavy line (`{scale}` is stripped from captions), and "SCALE: …" under it. Long numbers shrink to fit. `itemBounds` adds `TITLE_H`. Duplicate numbers on a sheet get a red ring on screen (`.dup-ring`, never printed).
+- A blank sheet Number falls back to the sheet's position, in the title block and `C.sheetNo`, and the sheet panel says so. Scaled model views are always at their chosen standard scale (zooming is locked); unscaled ones print "NOT TO SCALE".
+- Agreed with UI/UX – Plumb for step 2 (Founder approved the larger scope on 2026-12-05):
+  - Callouts live in the drawing or model, not on sheets: Drawings get a callout entity printed at paper size (annotations already size by the sheet item's scale); Models get 3D-anchored callouts that sheet views project like dimensions, with rules for which views show them.
+  - Section and elevation marks store full geometry from the start: cut line, look side, depth, and a 3D plane in Models.
+  - Callouts can be placed before their view ("?"), offer "Place view on a sheet", and hide inside their own target view.
+  - Links use a fixed view ID, so add "Move to sheet", and pasting keeps the ID when the original is gone.
+  - Groups in use are protected: Entity Info lists their uses, and ungroup/erase/delete-drawing ask first, offering to switch those uses to the whole drawing.
+- File format 4 (2026-12-05) covers groups, sent parts and drawing types. Rule from now on: any new saved field that reaches shared models bumps the format, and the reply says to redeploy the viewer.
+
+## Sending part of a drawing (added 2026-12-05)
+- In Drawings, select lines and then use right-click → Send to Model… / Send to Sheets…, or the top Send to button. With a selection, that button lists "the N selected objects" first and the whole drawing after; with none, it shows a greyed hint to select first.
+- Linked, as the Founder chose: the selection becomes a group named "Part of <drawing>", or reuses the group it already is exactly (`GR.exactGroup`), made inside the open group when one is open. The model instance (`inst.dgroup`, saved) or sheet item (`it.dgroup`) shows only that group's members, so edits inside the group follow. Plants and symbols placed from Models onto a part join its group.
+- Reading a part: `model.drawingOf(def, inst)` and `sheets.dwOf(it)` return `GR.partOf(dw, g)`, the drawing with only those entities. Use them for anything read-only (view geometry and its cache key, imprint, instance box, marker plane, Edit items here, Scale image, sheet painting, fit and centre). Never mutate what they return. Estimates (model scope) count each piece once: a drawing placed whole counts whole, otherwise the union of its parts.
+- If the group is ungrouped or erased, the part shows nothing and Entity Info / the sheet panel says so; "Show whole drawing" clears `dgroup`. "Open in Drawings" / "Edit drawing" selects the part.
+
+## Pan in Drawings (added 2026-12-03)
+- The Hand works like Models: the Hand button (toolbar, View) or `P`/`PAN` turns it on; left-drag moves the view with the grabbed point staying under the cursor; Esc, Enter, right-click, P again or starting a command turns it off. Typed mid-command (`P`, `PAN`, or AutoCAD's `'P`) it pans without ending the command. Middle-drag and Option-drag still pan as before. (Before, PAN only printed a hint, and the hint's "space-bar + drag" never existed.)
+
 ## Opening files from Finder (added 2026-12-01)
 - Plumb.app's Info.plist declares the `.plumb` type (`com.etienne.plumb.project`, Plumb as owner), added by `tools/mac/add-document-type.py <Plumb.app>`. Run it again whenever Plumb.app is rebuilt or replaced (the original is kept as `Info.plist.orig`).
 - macOS sends double-clicked files to `app.on('open-file')` in electron/main.js, possibly before the window exists. They queue until the page calls `plumbNative.onOpenFile` (preload), which listens and sends `openFileListening`. The page opens them with `ui.openFromFinder`, asking first if the open project is unsaved or has changes since it was last saved (judged by the undo history).

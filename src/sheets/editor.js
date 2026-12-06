@@ -1,8 +1,8 @@
 // Sheets mode: lay out live model views, text, labels, dimensions and a title block on pages.
 import * as THREE from 'three';
-import { PAPER, pageSize, SCALES, scaleLabel, FONTS, TEXT_STYLES, FIELDS, INFO_FIELDS, sid, resolveFields, layoutText, textStyleOf,
+import { VTYPES, PAPER, pageSize, SCALES, scaleLabel, FONTS, TEXT_STYLES, FIELDS, INFO_FIELDS, sid, resolveFields, layoutText, textStyleOf,
   STARTERS, instantiateTemplate, tplToPage, pageToTpl, newDoc, newPage, contentBox, itemBox } from './doc.js';
-import { SvgPainter, paintItem, itemBounds, usedMaterials, dimGeom, dimDirFor, dimLabel, dimIsOverridden } from './paint.js';
+import { SvgPainter, paintItem, itemBounds, titleBubble, usedMaterials, dimGeom, dimDirFor, dimLabel, dimIsOverridden } from './paint.js';
 import { viewModel, scenesOfModel } from './views.js';
 import { ViewCache, Projector, viewCam, sceneOf, dimValue, frameOf, topObjects, pickViewObject, objectRect } from './views.js';
 import { STYLES } from '../view.js';
@@ -10,6 +10,7 @@ import { exportPDF, exportPagePNG } from './export.js';
 import { deliver } from '../io.js';
 import { paintDrawingItem, markerRaster } from '../drawings/render.js';
 import { drawingBox, drawList } from '../drawings/geom.js';
+import { partOf, group as groupOf } from '../drawings/groups.js';
 import { formatLength } from '../units.js';
 import { computeTakeoff, scopes, money } from '../takeoff.js';
 
@@ -137,7 +138,7 @@ export class Sheets {
     const doc = this.doc; const scale = this.pageScale(page);
     return {
       model: this.model, placeholders: opts.placeholders !== false, redraw: () => this.render(),
-      resolve: (s) => resolveFields(s, { info: doc.info, page, index: idx, count: doc.pages.length, scale }),
+      resolve: (s) => resolveFields(s, { info: doc.info, page, index: idx, count: doc.pages.length, scale }), sheetNo: page?.number?.trim() || String(idx + 1), // blank: its position
       viewSrc: opts.viewSrc || ((it) => this.cache.get(it, opts.ppi || this.displayPpi(it), opts.prio ?? 1)),
       point: (a) => this.anchorPoint(page, a),
       dimValue: (it, a, b) => dimValue(this.app, page, this.proj, it, a, b),
@@ -145,7 +146,7 @@ export class Sheets {
       plantRows: (it) => this.plantRows(it),
       estimateLines: (it) => this.estimateLines(it),
       paintDrawing: (P, it) => {
-        const dw = (this.model.drawings || []).find((d) => d.id === it.drawingId);
+        const dw = this.dwOf(it);
         if (!dw) { P.rect(it.x, it.y, it.w, it.h, { stroke: '#c9c9c4', sw: 0.5 / 72 }); P.text('Drawing not found', it.x + it.w / 2, it.y + it.h / 2, { font: 'sans', size: 0.12, color: '#8b928d', align: 'center' }); return; }
         if (it.style === 'marker') {
           const ppi = opts.drawPpi || Math.min(200, this.displayPpi(it) * 1.25);
@@ -208,6 +209,9 @@ export class Sheets {
     for (const it of sel) box(this.bounds(it), '#1d63ff', false);
     if (sel.length === 1 && !this.adjust) for (const hd of this.handles(sel[0])) out.push(`<rect x="${hd.x - px * 4}" y="${hd.y - px * 4}" width="${px * 8}" height="${px * 8}" fill="#fff" stroke="#1d63ff" stroke-width="${px * 1.3}"/>`);
     if (this.hover && !this.sel.has(this.hover)) { const it = this.byId(this.hover); if (it) box(this.bounds(it), '#f0a020', false); }
+    // two views on this sheet with the same number: a red ring round each bubble (on screen only, never printed)
+    { const typed = this.items().filter((o) => o.vtype); const n = new Map(); for (const o of typed) n.set(String(o.vnum), (n.get(String(o.vnum)) || 0) + 1);
+      for (const o of typed) if (n.get(String(o.vnum)) > 1) { const b = titleBubble(o); out.push(`<circle class="dup-ring" cx="${b.x}" cy="${b.y}" r="${b.r + px * 5}" fill="none" stroke="#d92d20" stroke-width="${px * 2.2}"/>`); } }
     if (this.band) { const b = this.band; out.push(`<rect x="${Math.min(b.x0, b.x1)}" y="${Math.min(b.y0, b.y1)}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="rgba(29,99,255,.07)" stroke="#1d63ff" stroke-width="${px}"${b.x1 < b.x0 ? ` stroke-dasharray="${px * 4} ${px * 3}"` : ''}/>`); }
     for (const g of this.guides || []) out.push(`<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="${g.ext ? '#0e9f6e' : '#d6249f'}" stroke-width="${px * (g.ext ? 1.3 : 1)}"${g.ext ? ` stroke-dasharray="${px * 6} ${px * 3}"` : ''}/>`);
     // extreme points of the selected views and drawings (left-, right-, top-, bottom-most), and matched ones while moving
@@ -559,7 +563,7 @@ export class Sheets {
   extremesOf(it) {
     if (it.type === 'view') { const e = this.proj.extremes(it); if (!e) return null; const o = {}; for (const k of 'LRTB') o[k] = { x: it.x + e[k].x, y: it.y + e[k].y }; return o; }
     if (it.type === 'drawing') {
-      const dw = (this.model.drawings || []).find((d) => d.id === it.drawingId); if (!dw) return null;
+      const dw = this.dwOf(it); if (!dw) return null;
       const S = it.scale || dw.scale || 48; const key = JSON.stringify([dw.id, S, it.w, it.h, it.cx, it.cy, it.hidden || null, this.model.version]);
       this._dwExt = this._dwExt || new Map(); let hit = this._dwExt.get(it.id);
       if (!hit || hit.key !== key) {
@@ -725,13 +729,15 @@ export class Sheets {
     return [...counts.values()].sort((a, b) => (a.pl.type === b.pl.type ? a.pl.name.localeCompare(b.pl.name) : a.pl.type.localeCompare(b.pl.type)))
       .map(({ pl, n }) => ({ code: pl.code, qty: n, name: pl.common || pl.name, bot: pl.bot, size: `${ft(pl.d)} × ${ft(pl.h)}`, native: pl.native }));
   }
+  // the drawing a sheet item shows: all of it, or just the part (group) that was sent here
+  dwOf(it) { const dw = (this.model.drawings || []).find((d) => d.id === it.drawingId); return dw && it.dgroup ? partOf(dw, it.dgroup) : dw; }
   centerDrawing(it) {
-    const dw = (this.model.drawings || []).find((d) => d.id === it.drawingId); if (!dw) return;
+    const dw = this.dwOf(it); if (!dw) return;
     const b = drawingBox(dw, this.model.symbols || {}, it.scale || 48); if (!b) { it.cx = 0; it.cy = 0; return; }
     it.cx = (b.x0 + b.x1) / 2; it.cy = (b.y0 + b.y1) / 2;
   }
   fitDrawingScale(it) {
-    const dw = (this.model.drawings || []).find((d) => d.id === it.drawingId); if (!dw) return;
+    const dw = this.dwOf(it); if (!dw) return;
     const b = drawingBox(dw, this.model.symbols || {}, it.scale || 48); if (!b) return;
     const need = Math.max((b.x1 - b.x0) / (it.w * 0.92), (b.y1 - b.y0) / (it.h * 0.92));
     const opts = SCALES.filter((s) => s.v > 0).map((s) => s.v).sort((a, c) => a - c);
@@ -840,13 +846,13 @@ export class Sheets {
   }
   duplicateSel(offset = 0.25) {
     if (!this.sel.size) return; this.begin('Duplicate'); const list = this.items(); const nsel = new Set();
-    for (const id of this.sel) { const it = this.byId(id); if (!it) continue; const c = clone(it); c.id = sid(it.type[0]); this.translate(c, clone(c), offset, offset); list.push(c); nsel.add(c.id); }
+    for (const id of this.sel) { const it = this.byId(id); if (!it) continue; const c = clone(it); c.id = sid(it.type[0]); this.translate(c, clone(c), offset, offset); if (c.vtype) c.vnum = this.nextVnum(this.page(), null); list.push(c); nsel.add(c.id); }
     this.sel = nsel; this.done(true);
   }
   copySel() { this.clip = [...this.sel].map((id) => clone(this.byId(id))).filter(Boolean); if (this.clip.length) this.ui.toast('Copied'); }
   paste() {
     if (!this.clip?.length) return; this.begin('Paste'); const list = this.items(); this.sel = new Set();
-    for (const it of this.clip) { const c = clone(it); c.id = sid(it.type[0]); this.translate(c, clone(c), 0.25, 0.25); list.push(c); this.sel.add(c.id); }
+    for (const it of this.clip) { const c = clone(it); c.id = sid(it.type[0]); this.translate(c, clone(c), 0.25, 0.25); if (c.vtype && this.page().items.some((o) => o.vtype && String(o.vnum) === String(c.vnum))) c.vnum = this.nextVnum(this.page(), null); list.push(c); this.sel.add(c.id); }
     this.clip = this.clip.map((it) => { const c = clone(it); this.translate(c, clone(c), 0.25, 0.25); return c; });
     this.done(true);
   }
@@ -921,11 +927,21 @@ export class Sheets {
     this.renderSide();
   }
   row(label, html) { return `<span class="k">${label}</span>${html}`; }
+  // architectural drawing type and number for a placed view or drawing (off unless the user picks one: Plumb is
+  // also used just for sketching ideas). A typed view gets a US-style view title: number over sheet number.
+  vtypeRows(it) {
+    const dup = it.vtype && it.vnum && this.page().items.some((o) => o !== it && o.vtype && o.vnum === it.vnum);
+    return `<div class="kv">${this.row('Drawing type', `<select data-vtype>${VTYPES.map(([v, l]) => `<option value="${v}" ${(it.vtype || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
+      ${it.vtype ? this.row('Number', `<input type="text" data-vnum value="${esc(it.vnum || '')}" style="width:5em">`) : ''}</div>
+      ${dup ? `<div class="empty" style="color:#b45309">Number ${esc(it.vnum)} is used twice on this sheet.</div>` : ''}`;
+  }
+  // the next free drawing number on a sheet: 1, 2, 3…
+  nextVnum(page, skip) { const used = new Set(page.items.filter((o) => o !== skip && o.vtype).map((o) => String(o.vnum))); let n = 1; while (used.has(String(n))) n++; return String(n); }
   sel_(prop, opts, val) { return `<select data-prop="${prop}">${opts.map(([v, l]) => (v === '__group' ? `<optgroup label="${esc(l)}">` : `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`)).join('')}</select>`; }
   pageHTML() {
     if (this.tplMode) return `<div class="empty">Draw and edit title block items with the tools on the left. Text can show fields like {Project} or {Sheet number} that fill in on every sheet. Each item stays pinned to the nearest page edge, so the block fits all paper sizes.</div><div class="row"><button class="btn primary" id="tpl-done2">Done</button></div>`;
     const p = this.page();
-    return `<div class="kv">${this.row('Sheet title', `<input type="text" data-page="name" value="${esc(p.name)}">`)}${this.row('Number', `<input type="text" data-page="number" value="${esc(p.number)}">`)}
+    return `<div class="kv">${this.row('Sheet title', `<input type="text" data-page="name" value="${esc(p.name)}">`)}${this.row('Number', `<input type="text" data-page="number" value="${esc(p.number)}" placeholder="${this.pageIdx + 1}">`)}${!String(p.number || '').trim() ? `<span class="k"></span><span class="v" style="color:#b45309">No number: the title block and callouts use its position (${this.pageIdx + 1}).</span>` : ''}
       ${this.row('Paper', `<select data-page="size">${Object.entries(PAPER).map(([k, v]) => `<option value="${k}" ${p.size === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>`)}
       ${this.row('Orientation', `<div class="seg"><button data-orient="landscape" class="${p.orient !== 'portrait' ? 'on' : ''}">Landscape</button><button data-orient="portrait" class="${p.orient === 'portrait' ? 'on' : ''}">Portrait</button></div>`)}
       ${this.row('Background', `<input type="color" data-page="bg" value="${p.bg || '#ffffff'}">`)}</div>
@@ -954,7 +970,7 @@ export class Sheets {
       case 'view': {
         const vm = viewModel(this.app, it); const scenes = scenesOfModel(this.app, vm); const linked = it.linked !== false && sceneOf(this.app, it.sceneId);
         const mods = this.model.models;
-        h = `<div class="kv">${mods.length > 1 ? this.row('Model', `<select data-vmodel>${mods.map((x) => `<option value="${x.id}" ${x.id === vm ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`) : ''}${this.row('Scene', `<select data-scene>${scenes.map((s) => `<option value="${s.id}" ${linked && it.sceneId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="" ${!linked ? 'selected' : ''}>${linked ? 'Custom camera…' : 'Custom camera'}</option></select>`)}
+        h = this.vtypeRows(it) + `<div class="kv">${mods.length > 1 ? this.row('Model', `<select data-vmodel>${mods.map((x) => `<option value="${x.id}" ${x.id === vm ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`) : ''}${this.row('Scene', `<select data-scene>${scenes.map((s) => `<option value="${s.id}" ${linked && it.sceneId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="" ${!linked ? 'selected' : ''}>${linked ? 'Custom camera…' : 'Custom camera'}</option></select>`)}
           ${this.row('Scale', `<select data-prop="scale" data-num="1">${SCALES.map((s) => (s.group ? `<optgroup label="${s.group}">` : `<option value="${s.v}" ${(it.scale || 0) === s.v ? 'selected' : ''}>${esc(s.label)}</option>`)).join('')}</select>`)}
           ${this.row('Style', this.sel_('style', Object.entries(STYLES).map(([k, v]) => [k, v.label]), it.style))}
           ${this.row('Background', this.sel_('bg', BG_OPTS, it.bg || ''))}
@@ -969,13 +985,14 @@ export class Sheets {
       }
       case 'drawing': {
         const dws = this.model.drawings || []; const dw = dws.find((d) => d.id === it.drawingId); const hid = new Set(it.hidden || []);
-        h = `<div class="kv">${this.row('Drawing', `<select data-drawing>${dws.map((d) => `<option value="${d.id}" ${d.id === it.drawingId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`)}
+        h = this.vtypeRows(it) + `<div class="kv">${this.row('Drawing', `<select data-drawing>${dws.map((d) => `<option value="${d.id}" ${d.id === it.drawingId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`)}
           ${this.row('Scale', `<select data-prop="scale" data-num="1">${SCALES.filter((s) => s.v !== 0).map((s) => (s.group ? `<optgroup label="${s.group}">` : `<option value="${s.v}" ${(it.scale || 48) === s.v ? 'selected' : ''}>${esc(s.label)}</option>`)).join('')}${SCALES.some((s) => s.v === it.scale) ? '' : `<option value="${it.scale}" selected>${esc(scaleLabel(it.scale))}</option>`}</select>`)}
+          ${it.dgroup ? this.row('Shows', `<span class="v">${dw && groupOf(dw, it.dgroup) ? `Part: ${esc(groupOf(dw, it.dgroup).name)}` : 'A part that was ungrouped or erased'}</span>`) : ''}
           ${this.row('Caption', `<input type="text" data-prop="caption" value="${esc(it.caption || '')}">`)}
           ${this.row('Style', this.sel_('style', [['line', 'Line work (vector)'], ['marker', 'Marker plan (rendered)']], it.style || 'line'))}</div>
           <div class="row"><label class="check"><input type="checkbox" data-prop="frame" ${it.frame ? 'checked' : ''}> Frame</label>${it.style === 'marker' ? `<label class="check"><input type="checkbox" data-prop="shadows" ${it.shadows !== false ? 'checked' : ''}> Shadows</label>` : ''}</div>
           ${dw ? `<div class="matgroup">Trace sheets shown</div>${[...dw.sheets].reverse().map((sh) => `<label class="check"><input type="checkbox" data-dwsheet="${sh.id}" ${hid.has(sh.id) || sh.hidden ? '' : 'checked'} ${sh.hidden ? 'disabled' : ''}> ${esc(sh.name)}</label>`).join('')}` : ''}
-          <div class="row"><button class="btn" data-cmd="dwcenter">Center drawing</button><button class="btn" data-cmd="dwfit">Fit with a standard scale</button><button class="btn" data-cmd="dwedit">Edit drawing</button></div>
+          <div class="row"><button class="btn" data-cmd="dwcenter">Center drawing</button><button class="btn" data-cmd="dwfit">Fit with a standard scale</button><button class="btn" data-cmd="dwedit">Edit drawing</button>${it.dgroup ? '<button class="btn" data-cmd="wholedw">Show whole drawing</button>' : ''}</div>
           <div class="empty">${it.style === 'marker' ? 'Rendered in marker from the drawing’s plants and hatches. Adjust light, shadows and looseness in Drawings → Presentation.' : 'Vector line work at true pen weights. Text and dimensions keep their printed size at any scale.'}</div>`;
         break;
       }
@@ -996,6 +1013,9 @@ export class Sheets {
   bindProps(el, its) {
     const it = its.length === 1 ? its[0] : null; const page = this.page();
     const set = (fn, label = 'Edit', live = false) => { if (!live || !this._liveEdit) { this.begin(label); this._liveEdit = live; } fn(); this.done(); if (!live) this._liveEdit = false; };
+    el.querySelector('[data-vtype]')?.addEventListener('change', (e) => { const v = e.target.value; set(() => { if (v) { it.vtype = v; if (!it.vnum) it.vnum = this.nextVnum(this.page(), it); } else { delete it.vtype; delete it.vnum; } }, 'Drawing type'); this.renderPanel(); });
+    el.querySelector('[data-vnum]')?.addEventListener('change', (e) => { const v = e.target.value.trim(); set(() => { it.vnum = v || this.nextVnum(this.page(), it); }, 'Drawing number'); this.renderPanel(); });
+    el.querySelectorAll('[data-vtype],[data-vnum]').forEach((i) => i.addEventListener('keydown', (e) => e.stopPropagation()));
     el.querySelectorAll('[data-prop]').forEach((inp) => {
       const prop = inp.dataset.prop; const num = !!inp.dataset.num;
       const val = () => (inp.type === 'checkbox' ? inp.checked : inp.dataset.bool ? inp.value === '1' : num ? +inp.value : inp.value);
@@ -1034,13 +1054,14 @@ export class Sheets {
       if (c === 'showall') { set(() => { delete it.hide; }, 'Show all objects'); this.renderPanel(); }
       if (c === 'dwcenter') set(() => this.centerDrawing(it), 'Center drawing');
       if (c === 'dwfit') { set(() => this.fitDrawingScale(it), 'Fit drawing'); this.renderPanel(); }
-      if (c === 'dwedit') this.ui.setMode('drawings', it.drawingId);
+      if (c === 'dwedit') { this.ui.setMode('drawings', it.drawingId); if (it.dgroup) this.app.drawings.selectPart(it.dgroup); }
+      if (c === 'wholedw') set(() => { delete it.dgroup; }, 'Show whole drawing');
       if (c === 'matchmodel') set(() => { it.linked = false; delete it.crop; it.model = this.model.activeModel; it.cam = clone(this.app.view._saved.pose); }, 'Use model camera');
       if (c === 'replace') { this._replace = it.id; $('file-img').value = ''; $('file-img').click(); }
       if (c === 'northview') { const v = page.items.find((x) => x.type === 'view'); if (!v) { this.ui.toast('Add a plan view to the sheet first.'); return; } const q = new THREE.Quaternion().fromArray(viewCam(this.app, v).q); const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q.clone().invert()); set(() => { it.rot = Math.round((Math.atan2(up.x, up.y) * 180) / Math.PI); }); this.renderPanel(); }
     });
     el.querySelectorAll('[data-align]').forEach((b) => b.onclick = () => this.align(b.dataset.align));
-    el.querySelector('[data-drawing]')?.addEventListener('change', (e) => { set(() => { it.drawingId = e.target.value; const d = this.model.drawings.find((x) => x.id === it.drawingId); it.hidden = []; if (d) { it.scale = d.scale || it.scale; if (!it.caption || this.model.drawings.some((x) => x.name === it.caption)) it.caption = d.name; } this.centerDrawing(it); }, 'Change drawing'); this.renderPanel(); });
+    el.querySelector('[data-drawing]')?.addEventListener('change', (e) => { set(() => { it.drawingId = e.target.value; delete it.dgroup; const d = this.model.drawings.find((x) => x.id === it.drawingId); it.hidden = []; if (d) { it.scale = d.scale || it.scale; if (!it.caption || this.model.drawings.some((x) => x.name === it.caption)) it.caption = d.name; } this.centerDrawing(it); }, 'Change drawing'); this.renderPanel(); });
     el.querySelectorAll('[data-vobj]').forEach((c) => { const row = c.closest('label'); row.addEventListener('mouseenter', () => this.flashObject(it, c.dataset.vobj)); row.addEventListener('mouseleave', () => { this.hl = null; this.render(); }); });
     el.querySelectorAll('[data-vobj]').forEach((c) => c.addEventListener('change', () => { set(() => { const s2 = new Set(it.hide || []); if (c.checked) s2.delete(c.dataset.vobj); else s2.add(c.dataset.vobj); if (s2.size) it.hide = [...s2]; else delete it.hide; }, c.checked ? 'Show in view' : 'Hide in view'); this.renderPanel(); }));
     el.querySelectorAll('[data-dwsheet]').forEach((c) => c.addEventListener('change', () => set(() => { const s2 = new Set(it.hidden || []); if (c.checked) s2.delete(c.dataset.dwsheet); else s2.add(c.dataset.dwsheet); it.hidden = [...s2]; }, 'Drawing sheets')));

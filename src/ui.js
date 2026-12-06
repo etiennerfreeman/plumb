@@ -733,7 +733,8 @@ export class UI {
   renderDrawingInst(el, inst, d) {
     const app = this.app; const dw = app.model.drawingOf(d); if (!dw) { el.innerHTML = '<div class="empty">This drawing was deleted.</div>'; return; }
     const hid = new Set(inst.dsheets || []);
-    el.innerHTML = `<div class="kv"><span class="k">Type</span><span class="v">Drawing</span><span class="k">Name</span><span class="v">${esc(dw.name)}</span><span class="k">Scale</span><span class="v">1:1 (prints at ${esc(scaleLabelOf(dw.scale))})</span>
+    const part = inst.dgroup ? (dw.groups || []).find((g) => g.id === inst.dgroup) : null;
+    el.innerHTML = `<div class="kv"><span class="k">Type</span><span class="v">Drawing</span><span class="k">Name</span><span class="v">${esc(dw.name)}</span>${inst.dgroup ? `<span class="k">Shows</span><span class="v">${part ? `Part: ${esc(part.name)}` : 'A part that was ungrouped or erased'}</span>` : ''}<span class="k">Scale</span><span class="v">1:1 (prints at ${esc(scaleLabelOf(dw.scale))})</span>
       <span class="k">Fade</span><input type="range" id="di-fade" min="0" max="0.9" step="0.05" value="${inst.fade || 0}">
       <span class="k">Style</span><div class="seg" role="group" aria-label="Drawing style"><button data-dstyle="line" class="${inst.dstyle !== 'marker' ? 'on' : ''}">Line work</button><button data-dstyle="marker" class="${inst.dstyle === 'marker' ? 'on' : ''}">Marker plan</button></div></div>
       ${dw.ents.some((e) => e.t === 'plant') ? `<label class="check"><input type="checkbox" id="di-p3d" ${inst.plants3d !== false ? 'checked' : ''}> 3D plants</label>` : ''}
@@ -741,7 +742,7 @@ export class UI {
       <div class="matgroup">Sheets shown here</div>
       ${[...dw.sheets].reverse().map((sh) => `<label class="check"><input type="checkbox" data-dsheet="${sh.id}" ${hid.has(sh.id) || sh.hidden ? '' : 'checked'} ${sh.hidden ? 'disabled' : ''}> ${esc(sh.name)}${sh.hidden ? ' (hidden in the drawing)' : ''}</label>`).join('')}
       <label class="check"><input type="checkbox" id="di-anno" ${app.view.opts.drawAnno ? 'checked' : ''}> Show text, dimensions and hatching</label>
-      <div class="row"><button class="btn" id="di-here">Edit items here</button><button class="btn" id="di-edit">Open in Drawings</button></div><div class="row"><button class="btn primary" id="di-imprint">Imprint into model</button></div>
+      <div class="row"><button class="btn" id="di-here">Edit items here</button><button class="btn" id="di-edit">Open in Drawings</button></div>${inst.dgroup ? '<div class="row"><button class="btn" id="di-whole">Show whole drawing</button></div>' : ''}<div class="row"><button class="btn primary" id="di-imprint">Imprint into model</button></div>
       <div class="empty">Imprint copies the visible lines into the model as edges. Closed shapes become faces you can push/pull.</div>`;
     $('di-fade').oninput = (e) => { if (!this._fadeEdit) { app.begin('Fade drawing'); this._fadeEdit = true; } inst.fade = +e.target.value; app.changed(null, true); };
     $('di-fade').onchange = () => { this._fadeEdit = false; this.autosave(); };
@@ -750,9 +751,10 @@ export class UI {
     this.bindShadowRows(el, inst);
     el.querySelectorAll('[data-dsheet]').forEach((c) => c.onchange = () => { app.begin('Drawing sheets'); const set = new Set(inst.dsheets || []); if (c.checked) set.delete(c.dataset.dsheet); else set.add(c.dataset.dsheet); inst.dsheets = [...set]; app.changed(null); });
     $('di-anno').onchange = (e) => { app.view.opts.drawAnno = e.target.checked; app.view.rebuild(); };
-    $('di-edit').onclick = () => this.setMode('drawings', dw.id);
+    $('di-edit').onclick = () => { this.setMode('drawings', dw.id); if (part) app.drawings.selectPart(part.id); };
     $('di-here').onclick = () => app.enterDrawing(inst.id);
     $('di-imprint').onclick = () => app.imprint(inst.id);
+    const wh = $('di-whole'); if (wh) wh.onclick = () => { app.begin('Show whole drawing'); delete inst.dgroup; app.changed(null); this.renderEntity(); };
   }
 
   swatchStyle(m) {

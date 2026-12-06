@@ -58,7 +58,7 @@ export function resolveFields(text, c) {
       case 'project': case 'client': case 'address': case 'company': case 'designer': case 'phone': case 'email': return info[key] || '';
       case 'date': return info.date || today();
       case 'sheet title': return c.page?.name || '';
-      case 'sheet number': return c.page?.number || '';
+      case 'sheet number': return c.page?.number || String((c.index ?? 0) + 1); // blank: its position
       case 'scale': return c.scale || '';
       case 'page': return String((c.index ?? 0) + 1);
       case 'pages': return String(c.count ?? 1);
@@ -237,3 +237,7 @@ export function contentBox(doc, page) {
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
+
+// architectural drawing types for views and drawings on sheets. None by default: plenty of Plumb work is concept or fun.
+export const VTYPES = [['', 'None'], ['plan', 'Plan'], ['section', 'Section'], ['elevation', 'Elevation'], ['detail', 'Detail']];
+export const vtypeName = (v) => (VTYPES.find(([k]) => k === v) || [, ''])[1];

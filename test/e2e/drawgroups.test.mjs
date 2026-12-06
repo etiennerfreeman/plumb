@@ -152,3 +152,30 @@ test('a selected group shows as a Group in Entity Info, where it can be renamed,
   assert.equal(await page.evaluate(() => plumb.drawings.dw.groups.length), 0);
   assert.deepEqual(errors, []);
 });
+
+test('the Hand in Drawings: drag to pan (the grabbed point stays under the cursor), mid-command too, Esc to stop', async () => {
+  const t = await app.open(); const { page, errors } = t; await setup(t);
+  // the toolbar's Hand turns it on
+  await page.click('#draw-tools [data-cmd="PAN"]');
+  assert.equal(await page.evaluate(() => plumb.drawings.hand), true);
+  assert.equal(await page.evaluate(() => document.querySelector('#draw-tools [data-cmd="PAN"]').classList.contains('on')), true);
+  const grab = await t.drawPt(50, 0);
+  await page.mouse.move(grab.x, grab.y); await page.mouse.down(); await page.mouse.move(grab.x + 120, grab.y + 60, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(150);
+  const now = await t.drawPt(50, 0);
+  assert.ok(Math.abs(now.x - (grab.x + 120)) < 1 && Math.abs(now.y - (grab.y + 60)) < 1, `grabbed point followed the cursor: ${JSON.stringify([grab, now])}`);
+  assert.equal(await page.evaluate(() => plumb.drawings.sel.size), 0, 'dragging with the Hand selects nothing');
+  assert.equal(await page.evaluate(() => plumb.drawings.dw.ents.length), 3, 'and changes nothing');
+  await page.evaluate(() => plumb.drawings.input.focus()); await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => plumb.drawings.hand), false, 'Esc stops it');
+  // typed P works too, and in the middle of LINE it pans without ending the line
+  await typ(page, 'L', '0,100');
+  await typ(page, 'P'); assert.equal(await page.evaluate(() => plumb.drawings.hand), true);
+  assert.equal(await page.evaluate(() => plumb.drawings.cur?.name), 'LINE', 'the line is still going');
+  const a = await t.drawPt(0, 0); await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x - 80, a.y, { steps: 4 }); await page.mouse.up();
+  await page.evaluate(() => plumb.drawings.input.focus()); await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => plumb.drawings.hand), false);
+  await typ(page, '100,100', '');
+  const last = await page.evaluate(() => { const e = plumb.drawings.dw.ents.at(-1); return [e.t, e.a.x, e.a.y, e.b.x, e.b.y]; });
+  assert.deepEqual(last, ['line', 0, 100, 100, 100], 'the line finished where it should');
+  assert.deepEqual(errors, []);
+});

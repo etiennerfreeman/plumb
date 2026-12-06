@@ -1025,7 +1025,7 @@ class ScaleImageTool extends Tool {
     const f = this.frame(); if (!f) return false;
     const la = this.a.clone().applyMatrix4(f.inv), lb = this.b.clone().applyMatrix4(f.inv);
     const k = L / Math.hypot(lb.x - la.x, lb.y - la.y); if (!isFinite(k) || k <= 0) return false;
-    const imgs = f.dw.ents.filter((x) => x.t === 'image'); if (!imgs.length) return false;
+    const shown = this.app.model.drawingOf(f.def, f.inst).ents; const imgs = shown.filter((x) => x.t === 'image'); if (!imgs.length) return false;
     const q = { x: la.x, y: la.y };
     const hit = imgs.filter((im) => DG.polyContains(DG.imgCorners(im), q));
     const ids = new Set((hit.length ? hit : imgs).map((x) => x.id));
@@ -1236,10 +1236,10 @@ class SectionTool extends Tool {
 // ============ Place a drawing ============
 class PlaceDrawingTool extends Tool {
   status() { return 'Click a face to stand the drawing on it, or the ground to lay it flat. The drawing’s origin goes where you click. Esc cancels.'; }
-  start(drawId) {
+  start(drawId, part = null) {
     const app = this.app; app.begin('Place drawing');
     const ddef = this.model.drawingDef(drawId); this.def = app.ctxDef();
-    this.inst = this.model.newInst(ddef.id); this.inst.fade = 0; this.def.insts.push(this.inst);
+    this.inst = this.model.newInst(ddef.id); this.inst.fade = 0; if (part) this.inst.dgroup = part; this.def.insts.push(this.inst);
     const ctxKey = [...app.ctxPath, this.inst.id].join('/');
     this.skip = (x) => x.node.path.join('/').startsWith(ctxKey);
     app.changed(null);
@@ -1259,9 +1259,9 @@ class PlaceDrawingTool extends Tool {
     this.inst.m.copy(this.app.ctxInv().multiply(this.orient(inf))); this.app.changed(null, true);
   }
   click(e) {
-    if (!this.inst) return; const id = this.inst.id; this.inst = null;
+    if (!this.inst) return; const id = this.inst.id; const part = !!this.inst.dgroup; this.inst = null;
     this.app.changed(null); this.app.setTool('select'); this.app.clearSel(false); this.app.sel.insts.add(id); this.app.selChanged();
-    this.app.ui.toast('Drawing placed. Move and Rotate work on it; Entity Info has Imprint and per-sheet visibility.', 4500);
+    this.app.ui.toast(part ? 'Placed. It stays linked: edit that group in Drawings and this follows. Move and Rotate work on it; Entity Info has Imprint.' : 'Drawing placed. Move and Rotate work on it; Entity Info has Imprint and per-sheet visibility.', 5000);
   }
   cancel() { if (this.inst) { this.def.insts = this.def.insts.filter((i) => i !== this.inst); this.inst = null; this.app.model.dropCheckpoint(); this.app.changed(null); } }
   key(e) { if (e.key === 'Escape') { this.cancel(); this.app.setTool('select'); return true; } return false; }

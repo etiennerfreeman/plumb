@@ -7,6 +7,7 @@ import { renderMarker, MARKER_DEFAULTS, LIGHTS, HABITS, TEXTURES, plantChar } fr
 import { COMMANDS, BUILTINS, findCommand, notYet, suggestCommands } from './commands.js';
 import { renderCanvas, paintLists, paintImages, viewXf, INK, drawingKey } from './render.js';
 import { SCALES, scaleLabel } from '../sheets/doc.js';
+import { sendSelection } from '../sendto.js';
 import { formatLength, parseLength, formatArea } from '../units.js';
 import { library, libItem, catOf, fieldsFor } from '../library.js';
 import { detailsDialog, money } from '../compInfo.js';
@@ -38,6 +39,7 @@ const TOOLBAR = [
   ['Modify', [['MOVE', 'M', ic('<path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>')], ['COPY', 'CO', ic('<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>')], ['ROTATE', 'RO', ic('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>')], ['MIRROR', 'MI', ic('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6 3 18h6zM15 6l6 12h-6z"/>')], ['SCALE', 'SC', ic('<rect x="3.5" y="10.5" width="10" height="10"/><path d="m11 13 8-8M14 5h5v5"/>')], ['OFFSET', 'O', ic('<path d="M4 18 12 6l8 12"/><path d="M8 18l4-6 4 6" stroke-dasharray="2 2"/>')], ['TRIM', 'TR', ic('<path d="M4 12h6M14 12h6" /><path d="M12 4v16"/><path d="m8 8 8 8" stroke-width="1.2"/>')], ['EXTEND', 'EX', ic('<path d="M4 12h10" /><path d="M14 12h5" stroke-dasharray="2 2"/><path d="M20 4v16"/>')], ['FILLET', 'F', ic('<path d="M4 4v8a8 8 0 0 0 8 8h8"/>')], ['JOIN', 'J', ic('<path d="M3 17 10 10"/><path d="M14 10h7"/><circle cx="12" cy="10" r="1.6" fill="currentColor"/>')], ['ERASE', 'E', ic('<path d="m4.5 15.5 9-9 6 6-6.5 6.5H8z"/><path d="M13 19h7"/>')]]],
   ['Annotate', [['TEXT', 'T', ic('<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/>')], ['DIMLINEAR', 'DLI', ic('<path d="M4 7v10M20 7v10M4 12h16"/><path d="m6 14 3-4M15 14l3-4"/>')], ['DIMALIGNED', 'DAL', ic('<path d="M4 14 14 4M10 20 20 10"/><path d="M7 17 17 7"/>')], ['LEADER', 'LE', ic('<circle cx="5" cy="19" r="1.3" fill="currentColor"/><path d="M6 18 13 9h7"/>')]]],
   ['Landscape', [['PLANT', 'PT', ic('<circle cx="12" cy="12" r="8"/><path d="M12 12l5-3M12 12l-4-5M12 12l-2 6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>')]]],
+  ['View', [['PAN', 'P', ic('<path d="M7.5 12.5V6.8a1.4 1.4 0 0 1 2.8 0v4.7V4.9a1.4 1.4 0 0 1 2.8 0v6.6V6a1.4 1.4 0 0 1 2.8 0v6.5-3a1.4 1.4 0 0 1 2.8 0V15a6 6 0 0 1-6 6h-1.4a6 6 0 0 1-4.6-2.2L4.3 15.6a1.5 1.5 0 0 1 2.3-1.9z"/>')]]],
   ['Symbols', [['GROUP', 'G', ic('<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="5" height="5"/><circle cx="15" cy="15" r="2.6"/>')], ['BLOCK', 'B', ic('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="4"/>')], ['INSERT', 'I', ic('<circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>')]]],
 ];
 
@@ -61,10 +63,19 @@ export class Drawings {
   get pens() { return this.model.settings.pens || null; }
   plantLib() { return plantLib(this.model); }
   currentPlant() { return getPlant(this.model, this.dw.plant || 'acer-circinatum'); }
+  // the Hand, like Models: while it's on, dragging moves the view (the point you grab stays under the cursor).
+  // It doesn't end a command in progress: pan, then Esc / Enter / P (or the Hand button) and carry on where you were.
+  setHand(on) {
+    if (!!this.hand === !!on) return; this.hand = !!on; this.panDrag = null;
+    this.canvas.style.cursor = on ? 'grab' : ''; document.querySelectorAll('#draw-tools [data-cmd="PAN"]').forEach((b) => b.classList.toggle('on', this.hand));
+    this.msg(on ? '<Pan: drag to move the view. Scroll to zoom. Esc or Enter when done.>' : '<Pan off.>'); this.draw();
+  }
   // the group being edited (double-clicked open), or null for the drawing itself
   get ctx() { const d = this.dw; if (this.gctx && (!d || !GR.group(d, this.gctx))) this.gctx = null; return this.gctx || null; }
   openGroup(g) { this.cancel(true); this.gctx = g; this.sel.clear(); const r = GR.group(this.dw, g); this.msg(`<Editing ${r?.name || 'group'}. Everything else is faded. Esc, or double-click outside it, closes it.>`); this.draw(); this.refreshPanels(); }
   closeGroup() { const g = this.ctx; if (!g) return false; this.cancel(true); const r = GR.group(this.dw, g); this.gctx = r?.parent || null; this.sel = new Set(GR.members(this.dw, g).map((e) => e.id)); this.msg(`<Closed ${r?.name || 'group'}.>`); this.draw(); this.refreshPanels(); return true; }
+  // select a sent part (a group), e.g. from “Open in Drawings” on a model or sheet showing it
+  selectPart(g) { if (!GR.group(this.dw, g)) return; this.cancel(true); this.gctx = null; this.sel = new Set(GR.members(this.dw, g).map((e) => e.id)); this.draw(); this.refreshPanels(); }
   // a click on e selects this (e alone, or the whole group it belongs to here)
   unitIds(e) { return GR.unitIds(this.dw, e, this.ctx); }
   loose(e) { return !GR.unitGroup(this.dw, e, this.ctx); }
@@ -83,7 +94,7 @@ export class Drawings {
     setTimeout(() => this.input.focus(), 0);
     document.fonts?.load('400 12px "Architects Daughter"').then(() => this.draw());
   }
-  exit() { this.cancel(true); this.closeTextEditor(); }
+  exit() { this.cancel(true); this.closeTextEditor(); this.setHand(false); }
   refresh() { this.ensure(); for (const id of [...this.sel]) if (!this.dw.ents.find((e) => e.id === id)) this.sel.delete(id); this.refreshPanels(); this.draw(); }
   setDrawing(id) { this.cancel(true); this.dwId = id; this.gctx = null; this.sel.clear(); this.zoomExtents(true); this.refreshPanels(); this.draw(); }
 
@@ -161,7 +172,7 @@ export class Drawings {
 
   // ---------- command runner ----------
   run(name, arg) {
-    this.closeTextEditor(); this.cancel(true);
+    this.closeTextEditor(); this.cancel(true); if (this.hand && name !== 'GRIP') this.setHand(false);
     const C = COMMANDS[name]; if (!C && name !== 'GRIP' && name !== 'EDITTEXT' && name !== 'PASTE') return;
     this.pickfirst = [...this.sel].map((id) => this.ent(id)).filter(Boolean);
     if (name !== 'GRIP') this.sel.clear();
@@ -223,7 +234,7 @@ export class Drawings {
     switch (name) {
       case 'UNDO': this.app.undo(); return; case 'REDO': this.app.redo(); return;
       case 'ZOOM': this.zoomExtents(); return; case 'REGEN': this.draw(); this.msg('Regenerating drawing.'); return;
-      case 'PAN': this.msg('Pan: drag with the middle mouse button or the space-bar + drag; scroll to zoom.'); return;
+      case 'PAN': this.setHand(!this.hand); return;
       case 'ORTHO': this.toggle('ortho'); return; case 'OSNAP': this.settings('snap'); return; case 'POLAR': this.toggle('polar'); return; case 'DSETTINGS': this.settings('snap'); return; case 'OTRACK': this.toggle('otrack'); return;
       case 'LAYER': $('dsec-sheets')?.setAttribute('open', ''); this.msg('Trace sheets are in the panel on the right.'); return;
       case 'HELP': this.ui.help(true); return;
@@ -261,6 +272,8 @@ export class Drawings {
       if (!name) return;
       this.runNamed(name); return;
     }
+    // pan in the middle of a command ('P or PAN, like AutoCAD's transparent pan; plain P when no option starts with P)
+    if (/^'(P|PAN)$/i.test(t) || (/^(P|PAN)$/i.test(t) && !(req?.options || []).some((o) => o.toLowerCase().startsWith(t.toLowerCase())))) { this.setHand(!this.hand); return; }
     // typing a command's full name in the middle of another command starts it (if it isn't an option of this one)
     if (req && ['point', 'select', 'pick'].includes(req.kind) && /^[_.]?[a-z]{3,}$/i.test(t) && !(req.options || []).some((o) => o.toLowerCase().startsWith(t.toLowerCase()))) {
       const nm = findCommand(t); if (nm && nm !== this.cur?.name) { this.cancel(true); this.runNamed(nm); return; }
@@ -473,12 +486,13 @@ export class Drawings {
     const pos = (e) => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     c.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      if (this.hand) { this.setHand(false); return; }
       if (!this.cur) { const s0 = pos(e); const raw = this.toWorld(s0.x, s0.y); const ent = this.hitEnt(raw); if (ent) { this.entityMenu(e, ent, raw); return; } }
       if (this.cur) { this.submit(''); this.input.value = ''; } else if (this.sel.size) { this.sel.clear(); this.draw(); this.refreshPanels(); } else if (this.lastCmd) this.run(this.lastCmd); });
     c.addEventListener('pointerdown', (e) => {
       c.setPointerCapture(e.pointerId); this.ui.closeMenus();
       const s = pos(e); const raw = this.toWorld(s.x, s.y);
-      if (e.button === 1 || (e.button === 0 && e.altKey && !this.cur)) { e.preventDefault(); this.panDrag = { x: s.x, y: s.y }; return; }
+      if (e.button === 1 || (e.button === 0 && (this.hand || (e.altKey && !this.cur)))) { e.preventDefault(); this.panDrag = { x: s.x, y: s.y }; if (this.hand) this.canvas.style.cursor = 'grabbing'; return; }
       if (e.button !== 0) return;
       this.down = { s, raw, t: performance.now() };
       const req = this.req;
@@ -508,13 +522,14 @@ export class Drawings {
         if (B.mode === 'pending' && (e.buttons & 1) && Math.hypot(s.x - B.s0.x, s.y - B.s0.y) > 6) { B.mode = 'lasso'; B.cross = s.x < B.s0.x; B.path = [B.a]; }
         if (B.mode === 'lasso') { const last = this.toScreen(B.path[B.path.length - 1]); if (Math.hypot(s.x - last.x, s.y - last.y) > 3) B.path.push(raw); }
       }
+      if (this.hand) { this.draw(); return; }
       this.track = this.computeTrack(raw); this.dwell(this.track);
       $('draw-coords').textContent = `${formatLength(this.track.p.x)}, ${formatLength(this.track.p.y)}`;
       this.draw();
     });
     c.addEventListener('pointerup', (e) => {
       const s = pos(e);
-      if (this.panDrag) { this.panDrag = null; return; }
+      if (this.panDrag) { this.panDrag = null; if (this.hand) this.canvas.style.cursor = 'grab'; return; }
       if (this.gripDrag) { const g0 = this.gripDrag.s; this.gripDrag = null; if (this.req?.grip && Math.hypot(s.x - g0.x, s.y - g0.y) > 4) this.feed({ ...this.computeTrack(this.toWorld(s.x, s.y)).p }); this.down = null; return; }
       if (this._eatUp) { this._eatUp = false; this.down = null; return; }
       if (this.box) {
@@ -526,7 +541,7 @@ export class Drawings {
       this.down = null;
     });
     c.addEventListener('dblclick', (e) => {
-      if (this.cur) return; const s = pos(e); const ent = this.hitEnt(this.toWorld(s.x, s.y));
+      if (this.cur || this.hand) return; const s = pos(e); const ent = this.hitEnt(this.toWorld(s.x, s.y));
       // a group: open it; outside the open group: close it
       if (ent && !this.loose(ent)) { this.openGroup(GR.unitGroup(this.dw, ent, this.ctx)); return; }
       if (!ent && this.ctx) { this.closeGroup(); return; }
@@ -544,6 +559,7 @@ export class Drawings {
       if (e.metaKey || e.ctrlKey) return;
       e.stopPropagation();
       const k = e.key; const kind = this.req?.kind;
+      if (this.hand && (k === 'Escape' || ((k === 'Enter' || k === ' ') && !inp.value))) { e.preventDefault(); this.setHand(false); return; }
       if (this.sugg && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); const n = this.sugg.items.length; this.sugg.i = (this.sugg.i + (k === 'ArrowDown' ? 1 : n - 1)) % n; this.paintSuggest(); return; }
       if (this.sugg && k === 'Tab') { e.preventDefault(); inp.value = this.sugg.items[this.sugg.i].name; this.updateSuggest(); return; }
       if (k === 'Enter' || (k === ' ' && kind !== 'string')) { e.preventDefault(); const v = inp.value; const sg = this.sugg; inp.value = ''; this.submit(v); if (this.sugg === sg) this.hideSuggest(); return; }
@@ -558,7 +574,7 @@ export class Drawings {
     $('pen-chip')?.addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); this.penMenu(r.left, r.top - 470); });
     document.querySelectorAll('[data-dsettings]').forEach((b) => b.addEventListener('click', () => this.settings('snap')));
     document.querySelectorAll('[data-dtoggle]').forEach((b) => { b.addEventListener('click', () => this.toggle(b.dataset.dtoggle)); b.addEventListener('contextmenu', (e) => { e.preventDefault(); this.toggleMenu(b.dataset.dtoggle, e.clientX, e.clientY); }); });
-    $('draw-tools').addEventListener('click', (e) => { const b = e.target.closest('[data-cmd]'); if (b) { this.run(b.dataset.cmd); this.input.focus(); } });
+    $('draw-tools').addEventListener('click', (e) => { const b = e.target.closest('[data-cmd]'); if (!b) return; if (b.dataset.cmd === 'PAN') this.setHand(!this.hand); else this.run(b.dataset.cmd); this.input.focus(); });
   }
   toggle(k) { this[k] = !this[k]; if (k === 'ortho' && this.ortho) this.polar = false; if (k === 'polar' && this.polar) this.ortho = false; if (k === 'otrack' && !this.otrack) this.acq = []; { const nm = { osnap: 'Osnap', otrack: 'Object snap tracking', polar: 'Polar', ortho: 'Ortho' }[k]; this.msg(`<${nm} ${this[k] ? 'on' : 'off'}>`); if (!document.body.classList.contains('mode-drawings')) { this.ui.toast(`${nm} ${this[k] ? 'on' : 'off'}`, 1500); this.app?.clearTrack?.(); } } this.saveToggles(); this.syncToggles(); this.track = this.raw ? this.computeTrack(this.raw) : this.track; this.draw(); }
   saveToggles() { Object.assign(this.ds, { osnap: this.osnap, otrack: this.otrack, polar: this.polar, ortho: this.ortho }); saveDS(this.ds); }
@@ -592,6 +608,7 @@ export class Drawings {
       return;
     }
     if (['F3', 'F8', 'F10', 'F11'].includes(e.key)) { e.preventDefault(); this.toggle({ F3: 'osnap', F8: 'ortho', F10: 'polar', F11: 'otrack' }[e.key]); return; }
+    if (this.hand && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); this.setHand(false); return; }
     if (e.key === 'Escape') { if (this.ui.closeMenus()) return; if (this.box) { this.box = null; this.draw(); return; } if (this.cur) this.cancel(); else if (!this.sel.size && this.ctx) this.closeGroup(); else { this.sel.clear(); this.draw(); this.refreshPanels(); } return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !this.cur && this.sel.size) { e.preventDefault(); this.run('ERASE'); return; }
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const v = this.input.value; this.input.value = ''; this.submit(v); this.hideSuggest(); return; }
@@ -735,7 +752,7 @@ export class Drawings {
       g.stroke(); this.tip(SNAP_NAME[tr.kind], s);
     } else if (!(req?.kind === 'point' && (tr?.paths || req.keepTip))) this.tip(null);
     // crosshair
-    if (this.mouse && !this.panDrag) {
+    if (this.mouse && !this.panDrag && !this.hand) {
       g.strokeStyle = '#3a3f44'; g.lineWidth = 1;
       if (this.picking()) { g.strokeRect(this.mouse.x - 4.5, this.mouse.y - 4.5, 9, 9); } // asked to select something: just the pickbox, like AutoCAD
       else {
@@ -752,7 +769,7 @@ export class Drawings {
   // ---------- toolbar + panels ----------
   buildToolbar() {
     let h = '';
-    for (const [grp, items] of TOOLBAR) { h += `<div class="grp">${grp}</div>`; for (const [cmd, alias, icon] of items) h += `<button class="tool" data-cmd="${cmd}" title="${COMMANDS[cmd].label} (${alias})" aria-label="${COMMANDS[cmd].label}">${icon}<kbd>${alias}</kbd></button>`; }
+    for (const [grp, items] of TOOLBAR) { h += `<div class="grp">${grp}</div>`; for (const [cmd, alias, icon] of items) { const lb = (COMMANDS[cmd] || BUILTINS[cmd]).label; h += `<button class="tool${cmd === 'PAN' && this.hand ? ' on' : ''}" data-cmd="${cmd}" title="${lb}${cmd === 'PAN' ? ': drag to move the view (Esc to stop)' : ''} (${alias})" aria-label="${lb}">${icon}<kbd>${alias}</kbd></button>`; } }
     $('draw-tools').innerHTML = h;
   }
   refreshPanels() {
@@ -772,7 +789,8 @@ export class Drawings {
     const grpItems = [
       ...(grpHere ? [{ label: 'Edit group', run: () => this.openGroup(grpHere) }, { label: 'Ungroup', run: () => { this.sel = new Set(this.unitIds(ent)); this.run('UNGROUP'); } }] : []),
       ...(this.sel.size > 1 || !grpHere ? [{ label: 'Make group', key: 'G', run: () => this.run('GROUP') }] : []),
-      ...(this.ctx ? [{ label: 'Close group', key: 'Esc', run: () => this.closeGroup() }] : []), '-'];
+      ...(this.ctx ? [{ label: 'Close group', key: 'Esc', run: () => this.closeGroup() }] : []), '-',
+      { label: 'Send to Model…', run: () => sendSelection(this.ui, this.app, 'model') }, { label: 'Send to Sheets…', run: () => sendSelection(this.ui, this.app, 'sheets') }, '-'];
     const img = ent.t === 'image' ? ent : this.visibleEnts().filter((e) => e.t === 'image' && G.polyContains(G.imgCorners(e), raw)).at(-1);
     this.ui.menu(ev.clientX, ev.clientY, [
       ...grpItems,

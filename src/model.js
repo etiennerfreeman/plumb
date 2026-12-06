@@ -4,6 +4,7 @@ import { MeshData } from './mesh.js';
 import { MATERIAL_PRESETS } from './textures.js';
 import { FORMAT, upgradeProject } from './fileformat.js';
 import { normalizeTasks } from './studio/tasks.js';
+import { partOf } from './drawings/groups.js';
 
 let uid = 1;
 let gen = 1; // geometry generation counter: every change gets a fresh, never-reused number
@@ -55,7 +56,8 @@ export class Model {
     for (const d of this.defs.values()) if (d.kind === 'plant' && d.plant === plantId) return d;
     const d = this.newDef('plant', name || 'Plant'); d.plant = plantId; return d;
   }
-  drawingOf(def) { return def.kind === 'drawing' ? this.drawings.find((x) => x.id === def.drawing) : null; }
+  // with an instance: only the part of the drawing it shows (read-only use; edit the drawing itself without one)
+  drawingOf(def, inst) { const dw = def.kind === 'drawing' ? this.drawings.find((x) => x.id === def.drawing) : null; return dw && inst?.dgroup ? partOf(dw, inst.dgroup) : dw; }
 
   newInst(defId, m = new THREE.Matrix4()) { return { id: nid('i'), def: defId, m: m.clone(), name: '', hidden: false, mat: null }; }
 
@@ -140,7 +142,7 @@ export class Model {
   serialize(geoOnly = false) {
     return {
       app: 'plumb', format: FORMAT,
-      defs: [...this.defs.values()].map((d) => ({ id: d.id, kind: d.kind, name: d.name, drawing: d.drawing, plant: d.plant, lib: d.lib, mesh: d.mesh.toJSON(), insts: d.insts.map((i) => ({ id: i.id, def: i.def, m: i.m.toArray(), name: i.name, hidden: i.hidden, mat: i.mat, dsheets: i.dsheets, fade: i.fade, castShadow: i.castShadow, receiveShadow: i.receiveShadow, dstyle: i.dstyle, plants3d: i.plants3d })) })),
+      defs: [...this.defs.values()].map((d) => ({ id: d.id, kind: d.kind, name: d.name, drawing: d.drawing, plant: d.plant, lib: d.lib, mesh: d.mesh.toJSON(), insts: d.insts.map((i) => ({ id: i.id, def: i.def, m: i.m.toArray(), name: i.name, hidden: i.hidden, mat: i.mat, dsheets: i.dsheets, fade: i.fade, castShadow: i.castShadow, receiveShadow: i.receiveShadow, dstyle: i.dstyle, plants3d: i.plants3d, dgroup: i.dgroup })) })),
       materials: [...this.materials.values()].filter((m) => !m.preset || m.edited).map((m) => ({ ...m })),
       guides: this.guides.map((g) => ({ type: g.type, p: g.p.toArray(), d: g.d ? g.d.toArray() : null })),
       dims: this.dims.map((d) => ({ a: d.a.toArray(), b: d.b.toArray(), off: d.off.toArray() })),

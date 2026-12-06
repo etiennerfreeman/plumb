@@ -72,3 +72,25 @@ export function regrouper(dw, from, ctx, fromCtx = ctx) {
   };
   return (e) => { const g = mapG(e.grp); const c = { ...e }; if (g) c.grp = g; else delete c.grp; return c; };
 }
+
+// ---------- sending part of a drawing ----------
+// A model instance (inst.dgroup) or a sheet item (it.dgroup) can show just one group of a drawing. It stays linked:
+// edits inside that group show up wherever it was sent. If the group is gone (ungrouped or erased) nothing shows,
+// and the panel offers to show the whole drawing instead.
+export function partOf(dw, g) {
+  if (!dw || !g) return dw;
+  const ids = new Set(members(dw, g).map((e) => e.id));
+  return { ...dw, ents: dw.ents.filter((e) => ids.has(e.id)), part: g, partMissing: !group(dw, g) };
+}
+// the group that stands for these selected entities: the one group they make up already, or a new one around them
+// (ctx: the group open in the editor, so a selection inside it is grouped there)
+export function exactGroup(dw, ents) {
+  const ids = new Set(ents.map((e) => e.id));
+  return groupsOf(dw).find((g) => { const m = members(dw, g.id); return m.length === ids.size && m.every((e) => ids.has(e.id)); }) || null;
+}
+export function groupForSend(dw, ents, name, ctx = null) {
+  const have = exactGroup(dw, ents); if (have) return have;
+  const g = makeGroup(dw, ents, ctx);
+  if (name) { const used = new Set(groupsOf(dw).map((x) => x.name)); let nm = name, k = 2; while (used.has(nm)) nm = `${name} (${k++})`; g.name = nm; }
+  return g;
+}

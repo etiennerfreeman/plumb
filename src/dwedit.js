@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as G from './drawings/geom.js';
 import { getPlant, adoptPlant } from './drawings/plants.js';
 import { COLORS } from './view.js';
+import { members } from './drawings/groups.js';
 import { parseLength, formatLength } from './units.js';
 
 const V3 = THREE.Vector3;
@@ -20,7 +21,8 @@ export function dwFrame(app) {
   const o = new V3().setFromMatrixPosition(world); const n = new V3(0, 0, 1).transformDirection(world);
   const k = new V3().setFromMatrixColumn(world, 0).length() || 1;
   const sheets = new Map(dw.sheets.map((s) => [s.id, s])); const hid = new Set(inst.dsheets || []);
-  const visible = dw.ents.filter((e) => { const s = sheets.get(e.sheet); return s && !s.hidden && !hid.has(s.id); });
+  const part = inst.dgroup ? new Set(members(dw, inst.dgroup).map((e) => e.id)) : null; // an instance showing part of the drawing
+  const visible = dw.ents.filter((e) => { const s = sheets.get(e.sheet); return s && !s.hidden && !hid.has(s.id) && (!part || part.has(e.id)); });
   const editable = visible.filter((e) => !sheets.get(e.sheet).locked);
   return { def: r.def, dw, inst, world, inv, o, n, k, syms: app.model.symbols || {}, S: dw.scale || 48, visible, editable, key: de.path.join('/') };
 }
@@ -29,11 +31,12 @@ export function dwFrame(app) {
 const vbCache = new Map();
 export function visBox(app, path) {
   const r = app.model.resolve(path); if (!r) return null; const dw = app.model.drawingOf(r.def); if (!dw) return null; const inst = r.insts[r.insts.length - 1];
-  const key = r.def.version + '|' + (inst.dsheets || []).join(',') + '|' + dw.sheets.map((s) => (s.hidden ? 1 : 0)).join('');
+  const key = r.def.version + '|' + (inst.dsheets || []).join(',') + '|' + dw.sheets.map((s) => (s.hidden ? 1 : 0)).join('') + '|' + (inst.dgroup || '');
+  const part = inst.dgroup ? new Set(members(dw, inst.dgroup).map((e) => e.id)) : null;
   const c = vbCache.get(path.join('/')); if (c && c.key === key) return c.b;
   const sh = new Map(dw.sheets.map((s) => [s.id, s])); const hid = new Set(inst.dsheets || []); const syms = app.model.symbols || {};
   let b = null;
-  for (const e of dw.ents) { const s = sh.get(e.sheet); if (!s || s.hidden || hid.has(s.id) || e.t === 'text' || e.t === 'dim' || e.t === 'leader') continue; const q = G.entBox(e, syms, dw.scale || 48); if (!isFinite(q.x0)) continue; b = b ? { x0: Math.min(b.x0, q.x0), y0: Math.min(b.y0, q.y0), x1: Math.max(b.x1, q.x1), y1: Math.max(b.y1, q.y1) } : { ...q }; }
+  for (const e of dw.ents) { const s = sh.get(e.sheet); if (!s || s.hidden || hid.has(s.id) || (part && !part.has(e.id)) || e.t === 'text' || e.t === 'dim' || e.t === 'leader') continue; const q = G.entBox(e, syms, dw.scale || 48); if (!isFinite(q.x0)) continue; b = b ? { x0: Math.min(b.x0, q.x0), y0: Math.min(b.y0, q.y0), x1: Math.max(b.x1, q.x1), y1: Math.max(b.y1, q.y1) } : { ...q }; }
   vbCache.set(path.join('/'), { key, b }); return b;
 }
 
@@ -329,7 +332,7 @@ export class PlantTool extends Base {
   vcb(t) { const L = parseLength(t); if (!L || L <= 0) return false; this.d = L; this.app.ui.toast(`New plants will be ${formatLength(L)} across`); return true; }
   target(e) {
     const app = this.app; const inf = app.infer(e); const p = inf.p.clone();
-    const into = (node, M) => { const r = app.model.resolve(node ? node.path : app.dwEdit.path); return r ? { path: node ? node.path : app.dwEdit.path, def: r.def, dw: app.model.drawingOf(r.def), world: M || r.world } : null; };
+    const into = (node, M) => { const r = app.model.resolve(node ? node.path : app.dwEdit.path); return r ? { path: node ? node.path : app.dwEdit.path, def: r.def, dw: app.model.drawingOf(r.def), world: M || r.world, grp: r.insts[r.insts.length - 1]?.dgroup || null } : null; };
     if (app.dwEdit) { const t = into(null); if (t) return { inf, p, dw: t }; }
     if (this.model.settings.plantInto !== 'model') {
       let best = null;
@@ -361,7 +364,7 @@ export class PlantTool extends Base {
     if (t.dw) {
       const l = t.p.clone().applyMatrix4(t.dw.world.clone().invert()); const dw = t.dw.dw; const sh = activeSheetOf(dw);
       app.begin('Plant');
-      dw.ents.push({ id: G.eid(), t: 'plant', plant: pl.id, p: { x: l.x, y: l.y }, rot: Math.random() * Math.PI * 2, d: this.d || null, sheet: sh.id, pen: null });
+      dw.ents.push({ id: G.eid(), t: 'plant', plant: pl.id, p: { x: l.x, y: l.y }, rot: Math.random() * Math.PI * 2, d: this.d || null, sheet: sh.id, pen: null, ...(t.dw.grp ? { grp: t.dw.grp } : {}) });
       app.changed(t.dw.def);
     } else {
       app.begin('Plant');
@@ -401,7 +404,7 @@ export class LibPlaceTool extends PlantTool {
       const l = t.p.clone().applyMatrix4(t.dw.world.clone().invert()); const dw = t.dw.dw; const sh = activeSheetOf(dw);
       app.begin('Insert ' + it.name);
       const sym = this.app.comps.ensureSymbol(app.model, it);
-      dw.ents.push({ id: G.eid(), t: 'insert', sym, m: G.mMul(G.mT(l.x, l.y), G.mR(this.rot)), sheet: sh.id, pen: null });
+      dw.ents.push({ id: G.eid(), t: 'insert', sym, m: G.mMul(G.mT(l.x, l.y), G.mR(this.rot)), sheet: sh.id, pen: null, ...(t.dw.grp ? { grp: t.dw.grp } : {}) });
       app.changed(t.dw.def);
     } else {
       if (!it.model) { app.ui.toast('That’s a 2D symbol. Place it on a drawing (or in Drawings).'); return; }

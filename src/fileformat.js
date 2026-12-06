@@ -7,7 +7,7 @@
 //   3. add a test in test/unit/fileformat.test.mjs with a small file in the old shape
 // Migrations only ever move forward one step, and must work on files that are missing optional parts.
 
-export const FORMAT = 3;
+export const FORMAT = 4;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -32,6 +32,11 @@ export const MIGRATIONS = {
   2: (j) => {
     j.tasks = arr(j.tasks); j.invoices = arr(j.invoices); j.timesheet = arr(j.timesheet);
   },
+  // 3 → 4: groups in drawings (ent.grp, drawing.groups), parts of drawings sent to models and sheets
+  // (inst.dgroup, item.dgroup), and drawing types and numbers on sheets (item.vtype, item.vnum). All optional, so
+  // nothing to convert; the bump is so an older Plumb or share viewer says it's out of date instead of quietly
+  // showing a part as the whole drawing.
+  3: () => {},
 };
 
 export class NewerFileError extends Error {

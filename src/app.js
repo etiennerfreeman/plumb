@@ -264,7 +264,7 @@ export class App {
   instLocalBox(inst) {
     const d = this.model.def(inst.def);
     if (d.kind === 'plant') { const pl = getPlant(this.model, d.plant); return new THREE.Box3(new V3(-pl.d / 2, -pl.d / 2, 0), new V3(pl.d / 2, pl.d / 2, pl.h)); }
-    if (d.kind === 'drawing') { const dw = this.model.drawingOf(d); const bb = dw && drawingBox(dw, this.model.symbols || {}, dw.scale); return bb ? new THREE.Box3(new V3(bb.x0, bb.y0, 0), new V3(bb.x1, bb.y1, 0)) : new THREE.Box3(); }
+    if (d.kind === 'drawing') { const dw = this.model.drawingOf(d, inst); const bb = dw && drawingBox(dw, this.model.symbols || {}, dw.scale); return bb ? new THREE.Box3(new V3(bb.x0, bb.y0, 0), new V3(bb.x1, bb.y1, 0)) : new THREE.Box3(); }
     const b = d.mesh.bbox();
     for (const c of d.insts) { if (c.hidden) continue; const cb = this.instLocalBox(c); if (!cb.isEmpty()) b.union(cb.applyMatrix4(c.m)); }
     return b;
@@ -491,10 +491,10 @@ export class App {
     this.view.rebuild(); this.setTool('select'); this.ui.refresh();
   }
   // ---------- drawings in the model ----------
-  startPlaceDrawing(drawId) { this.setTool('placedrawing'); this.tools.placedrawing.start(drawId); }
+  startPlaceDrawing(drawId, part = null) { this.setTool('placedrawing'); this.tools.placedrawing.start(drawId, part); }
   imprint(instId) {
     const def = this.ctxDef(); const inst = def.insts.find((i) => i.id === instId); if (!inst) return;
-    const dd = this.model.def(inst.def); const dw = this.model.drawingOf(dd); if (!dw) return;
+    const dd = this.model.def(inst.def); const dw = this.model.drawingOf(dd, inst); if (!dw) return;
     const L = drawList(dw, this.model.symbols || {}, dw.scale || 48, { hidden: inst.dsheets || [], noAnno: true });
     const strokes = L.strokes.filter((s) => !s.anno && !s.plant); if (!strokes.length) { this.ui.toast('That drawing has no visible line work to imprint.'); return; }
     this.begin('Imprint drawing');

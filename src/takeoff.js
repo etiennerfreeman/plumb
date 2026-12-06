@@ -29,7 +29,10 @@ export function computeTakeoff(model, scope = 'model') {
   if (scope === 'all') for (const dw of model.drawings || []) dws.push({ dw, hidden: [] });
   else if (scope === 'model') {
     const seen = new Set();
-    model.walk((inst) => { const d = model.def(inst.def); if (d?.kind === 'drawing' && !inst.hidden) { const dw = model.drawingOf(d); if (dw && !seen.has(dw.id)) { seen.add(dw.id); dws.push({ dw, hidden: inst.dsheets || [] }); } } });
+    // a drawing placed whole counts whole; placed only in parts, just those parts count (each piece once)
+    const by = new Map();
+    model.walk((inst) => { const d = model.def(inst.def); if (d?.kind === 'drawing' && !inst.hidden) { const dw = model.drawingOf(d); if (!dw) return; const r = by.get(dw.id) || { dw, hidden: inst.dsheets || [], whole: false, ids: new Set() }; if (inst.dgroup) for (const e of model.drawingOf(d, inst).ents) r.ids.add(e.id); else r.whole = true; by.set(dw.id, r); } });
+    for (const r of by.values()) { seen.add(r.dw.id); dws.push({ dw: r.whole ? r.dw : { ...r.dw, ents: r.dw.ents.filter((e) => r.ids.has(e.id)) }, hidden: r.hidden }); }
   } else { const dw = (model.drawings || []).find((d) => d.id === scope); if (dw) dws.push({ dw, hidden: [] }); }
 
   for (const { dw, hidden } of dws) {

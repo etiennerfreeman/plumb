@@ -1,6 +1,6 @@
 // Painting sheet items through one small interface, implemented for SVG (screen), Canvas (PNG) and jsPDF (PDF).
 // All coordinates are paper inches, y down.
-import { FONTS, FONT_STACK, layoutText, resolveFields, scaleLabel, itemBox } from './doc.js';
+import { FONTS, FONT_STACK, layoutText, resolveFields, scaleLabel, itemBox, vtypeName } from './doc.js';
 import { formatLength, units } from '../units.js';
 import { textureCanvas } from '../textures.js';
 
@@ -170,6 +170,24 @@ export function scalebarSpec(it, S) {
 
 // ---------- painting ----------
 // C: { model, resolve(str), viewSrc(it), point(anchor) -> {x,y}, dimValue(it, a, b), viewById(id) }
+// a typed view's title, US style: the view number in a circle, the title on a heavy line running out from it, and
+// the scale under the line. (The sheet number is left out: it's the sheet you're looking at. Split bubbles with a
+// sheet number are for callouts pointing here from elsewhere.)
+export const TITLE_H = 0.62; // paper inches below the view
+export const TITLE_R = 0.2;
+export const titleBubble = (it) => ({ x: it.x + TITLE_R, y: it.y + it.h + 0.1 + TITLE_R, r: TITLE_R });
+export function viewTitle(P, it, C, scaleTxt) {
+  const ink = '#1f2120'; const { x: cx, y: cy, r } = titleBubble(it);
+  const raw = it.caption ? C.resolve(it.caption) : ''; const title = (raw.replace(/\s*[-–—,:|]?\s*\{scale\}/gi, '').trim() || vtypeName(it.vtype)).toUpperCase();
+  const fs = 10 / 72; const x0 = cx + r + 0.08; const len = Math.max(1.6, title.length * fs * 0.62 + 0.15);
+  P.circle(cx, cy, r, { stroke: ink, sw: 1 / 72 });
+  const vn = String(it.vnum || '?'); const ns = Math.min(12 / 72, (r * 1.7) / Math.max(1, vn.length * 0.62)); // long numbers shrink to fit
+  P.text(vn, cx, cy + ns * 0.36, { font: 'sans', size: ns, bold: true, color: ink, align: 'center' });
+  P.poly([{ x: cx + r, y: cy }, { x: x0 + len, y: cy }], { stroke: ink, sw: 1.6 / 72 });
+  P.text(title, x0, cy - 0.06, { font: 'sans', size: fs, bold: true, color: ink });
+  if (scaleTxt) P.text(`SCALE: ${scaleTxt}`.toUpperCase(), x0, cy + 0.13, { font: 'sans', size: 7 / 72, color: '#3b3f3d' });
+}
+
 export function paintItem(P, it, C) {
   switch (it.type) {
     case 'rect': P.rect(it.x, it.y, it.w, it.h, { fill: it.fill || null, stroke: it.stroke || null, sw: (it.sw ?? 0.75) / 72, radius: it.radius || 0, opacity: it.opacity ?? 1 }); break;
@@ -203,7 +221,8 @@ export function paintItem(P, it, C) {
       }
       else if (C.placeholders) { P.rect(it.x, it.y, it.w, it.h, { fill: '#eef0ec' }); P.text('Rendering view…', it.x + it.w / 2, it.y + it.h / 2, { font: 'sans', size: 0.13, color: '#8b928d', align: 'center' }); }
       if (it.frame) P.rect(it.x, it.y, it.w, it.h, { stroke: '#2a2c2b', sw: 0.75 / 72 });
-      if (it.caption) {
+      if (it.vtype) viewTitle(P, it, C, it.scale ? scaleLabel(it.scale) : 'Not to scale');
+      else if (it.caption) {
         const cap = C.resolve(it.caption).replace(/\{scale\}/gi, it.scale ? scaleLabel(it.scale) : 'Not to scale');
         P.text(cap.toUpperCase(), it.x, it.y + it.h + 0.2, { font: 'sans', size: 8 / 72, bold: true, color: '#2a2c2b' });
         if (it.scale) P.text(scaleLabel(it.scale), it.x, it.y + it.h + 0.34, { font: 'sans', size: 7 / 72, color: '#5d625f' });
@@ -213,7 +232,8 @@ export function paintItem(P, it, C) {
     case 'drawing': {
       if (C.paintDrawing) C.paintDrawing(P, it);
       if (it.frame) P.rect(it.x, it.y, it.w, it.h, { stroke: '#2a2c2b', sw: 0.75 / 72 });
-      if (it.caption) {
+      if (it.vtype) viewTitle(P, it, C, scaleLabel(it.scale || 48));
+      else if (it.caption) {
         P.text(C.resolve(it.caption).toUpperCase(), it.x, it.y + it.h + 0.2, { font: 'sans', size: 8 / 72, bold: true, color: '#2a2c2b' });
         P.text(scaleLabel(it.scale || 48), it.x, it.y + it.h + 0.34, { font: 'sans', size: 7 / 72, color: '#5d625f' });
       }
@@ -372,7 +392,7 @@ export function itemBounds(it, C) {
     case 'estimate': { const n = C.estimateLines ? C.estimateLines(it).length : 0; const Lo = estimateLayout(it, Math.max(1, n)); return { x: it.x, y: it.y, w: it.w, h: Lo.h }; }
     case 'north': return { x: it.x, y: it.y, w: it.w, h: it.w };
     case 'scalebar': return { x: it.x, y: it.y, w: it.w, h: 0.42 };
-    case 'view': case 'drawing': return { x: it.x, y: it.y, w: it.w, h: it.h + (it.caption ? 0.4 : 0) };
+    case 'view': case 'drawing': return { x: it.x, y: it.y, w: it.w, h: it.h + (it.vtype ? TITLE_H : it.caption ? 0.4 : 0) };
     default: return itemBox(it);
   }
 }

@@ -62,10 +62,10 @@ test('something that is not a Plumb file is refused', () => {
   assert.throws(() => upgradeProject(null), /not a Plumb project/);
 });
 
-test('a format-2 project upgrades to format 3 with an empty task list', () => {
+test('a format-2 project upgrades with an empty task list', () => {
   const f2 = { ...oldFile(), format: 2, drawings: [], models: [{ id: 'm1', name: 'Deck', geo: null, thumb: null }], activeModel: 'm1' };
   const { j, from } = upgradeProject(structuredClone(f2));
-  assert.equal(from, 2); assert.equal(j.format, 3);
+  assert.equal(from, 2); assert.equal(j.format, FORMAT);
   assert.deepEqual(j.tasks, []); assert.deepEqual(j.invoices, []); assert.deepEqual(j.timesheet, []);
   const m = new Model(); m.load(structuredClone(f2));
   assert.deepEqual(m.tasks, []); assert.equal(m.settings.name, 'Old deck');
@@ -76,4 +76,14 @@ test('the 2 → 3 upgrade keeps tasks a file already has', () => {
   const t = { id: 't1', title: 'Base plan', room: 'survey', assignee: 'site-analyst', status: 'drafting', log: [], thread: [] };
   const { j } = upgradeProject({ ...oldFile(), format: 2, tasks: [t] });
   assert.deepEqual(j.tasks, [t]);
+});
+
+test('a format-3 project upgrades to 4 unchanged: groups, sent parts and drawing types are kept', () => {
+  const f3 = { ...oldFile(), format: 3, tasks: [], invoices: [], timesheet: [], models: [{ id: 'm1', name: 'Deck', geo: null, thumb: null }], activeModel: 'm1',
+    drawings: [{ id: 'd1', name: 'Plan', scale: 48, sheets: [{ id: 's1', name: 'Base' }], active: 's1', ents: [{ id: 'e1', t: 'line', a: { x: 0, y: 0 }, b: { x: 1, y: 0 }, sheet: 's1', grp: 'g1' }], groups: [{ id: 'g1', name: 'Part of Plan', parent: null }] }],
+    doc: { pages: [{ id: 'p1', name: 'Sheet 1', number: 'A-101', items: [{ id: 'w1', type: 'drawing', drawingId: 'd1', dgroup: 'g1', vtype: 'detail', vnum: '3', x: 0, y: 0, w: 1, h: 1 }] }] } };
+  const before = JSON.stringify({ d: f3.drawings, p: f3.doc });
+  const { j, from } = upgradeProject(JSON.parse(JSON.stringify(f3)));
+  assert.equal(from, 3); assert.equal(j.format, FORMAT); assert.equal(FORMAT, 4);
+  assert.equal(JSON.stringify({ d: j.drawings, p: j.doc }), before);
 });

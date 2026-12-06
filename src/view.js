@@ -457,7 +457,7 @@ export class View {
       if (def.kind === 'drawing') {
         this.addDrawing(def, world, path, faded, inst, shd);
         // library objects inserted in the drawing grow their 3D model here, like plants do
-        const dw = model.drawingOf(def); if (!dw || faded) return;
+        const dw = model.drawingOf(def, inst); if (!dw || faded) return;
         const sh = new Map(dw.sheets.map((s) => [s.id, s])); const hid = new Set(inst?.dsheets || []);
         for (const e of dw.ents) {
           if (e.t !== 'insert') continue; const s = sh.get(e.sheet); if (!s || s.hidden || hid.has(s.id)) continue;
@@ -502,8 +502,8 @@ export class View {
   }
 
   // ---------- drawings placed in the model (live-linked line work on a plane) ----------
-  drawingGeo(def, dw, hidden) {
-    const key = def.id + '|' + def.version + '|' + (hidden || []).join(',') + '|' + dw.scale;
+  drawingGeo(def, dw, hidden, part) {
+    const key = def.id + '|' + def.version + '|' + (hidden || []).join(',') + '|' + dw.scale + '|' + (part || '');
     if (this.dwCache.has(key)) return this.dwCache.get(key);
     const L = drawList(dw, this.app.model.symbols || {}, dw.scale || 48, { hidden });
     const byPen = new Map(); const edges = []; const verts = []; const labels = [];
@@ -529,10 +529,10 @@ export class View {
     this.dwCache.set(key, g); return g;
   }
   addDrawing(def, world, path, faded, inst, sh = { cast: true, recv: true }) {
-    const model = this.app.model; const dw = model.drawingOf(def); if (!dw) return;
+    const model = this.app.model; const dw = model.drawingOf(def, inst); if (!dw) return;
     const node = { def, world, path, faded, instMat: null, geo: { geo: null, triFace: [], faceTris: new Map(), edges: [], groupKeys: [] }, drawing: true };
     this.nodes.push(node);
-    const g = this.drawingGeo(def, dw, inst?.dsheets || []);
+    const g = this.drawingGeo(def, dw, inst?.dsheets || [], inst?.dgroup);
     const op = (1 - (inst?.fade || 0)) * (faded ? 0.5 : 1);
     const RANK = { xf: 1, f: 1.15, m: 1.4, b: 1.8, h: 2.4, c: 3.2 };
     // marker style: the rendered marker plan laid on the ground in place of the line work
