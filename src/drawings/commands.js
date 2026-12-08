@@ -2,6 +2,7 @@
 import * as G from './geom.js';
 import * as GR from './groups.js';
 import { linkDialog } from '../callouts.js';
+import { guardParts } from '../partuses.js';
 import { formatLength, parseLength } from '../units.js';
 import { MeshData } from '../mesh.js';
 import * as THREE from 'three';
@@ -428,8 +429,11 @@ export function* UNGROUP(ed) {
   const sel = yield* selection(ed, 'Select groups to take apart:');
   const groups = GR.units(ed.dw, sel, ed.ctx).filter((u) => u.group).map((u) => u.group);
   if (!groups.length) { ed.msg('No groups selected.'); return; }
-  let freed = []; ed.commit('Ungroup', () => { for (const g of groups) freed.push(...GR.ungroup(ed.dw, g)); });
-  ed.sel = new Set(freed.map((e) => e.id)); ed.msg(`${groups.length} group${groups.length > 1 ? 's' : ''} taken apart.`);
+  const dw = ed.dw;
+  guardParts(ed.ui, ed.app, dw, groups, 'Ungroup', (fix) => {
+    const freed = []; ed.commit('Ungroup', () => { fix?.(); for (const g of groups) freed.push(...GR.ungroup(dw, g)); });
+    ed.sel = new Set(freed.map((e) => e.id)); ed.msg(`${groups.length} group${groups.length > 1 ? 's' : ''} taken apart.`); ed.draw(); ed.refreshPanels();
+  });
 }
 // a detail tag: circle the area, then place the bubble; then pick the view it points to (or place one)
 export function* DETAILTAG(ed) {
@@ -449,11 +453,16 @@ export function* SECTIONMARK(ed) {
   let e; ed.commit('Section mark', () => { e = ed.add({ t: 'callout', kind: 'section', p1: a, p2: b, side: sideOf(q), depth: null }); });
   ed.end(); linkDialog(ed.ui, ed.app, e, { fresh: true });
 }
-export function* ERASE(ed) { const sel = yield* selection(ed); if (sel.length) ed.commit('Erase', () => sel.forEach((e) => ed.remove(e))); }
+export function* ERASE(ed) {
+  const sel = yield* selection(ed); if (!sel.length) return; const dw = ed.dw;
+  // groups this erases completely (a sent part among them is checked first)
+  const gone = new Set(sel.map((e) => e.id)); const whole = (dw.groups || []).filter((g) => { const m = GR.members(dw, g.id); return m.length && m.every((e) => gone.has(e.id)); }).map((g) => g.id);
+  guardParts(ed.ui, ed.app, dw, whole, 'Erase', (fix) => { ed.commit('Erase', () => { fix?.(); sel.forEach((e) => ed.remove(e)); }); ed.draw(); ed.refreshPanels(); });
+}
 export function* EXPLODE(ed) {
   const sel = yield* selection(ed); let n = 0;
   const groups = GR.units(ed.dw, sel, ed.ctx).filter((u) => u.group).map((u) => u.group);
-  if (groups.length) { ed.commit('Ungroup', () => groups.forEach((g) => GR.ungroup(ed.dw, g))); ed.msg(`${groups.length} group${groups.length > 1 ? 's' : ''} taken apart.`); return; }
+  if (groups.length) { const dw = ed.dw; guardParts(ed.ui, ed.app, dw, groups, 'Ungroup', (fix) => { ed.commit('Ungroup', () => { fix?.(); groups.forEach((g) => GR.ungroup(dw, g)); }); ed.msg(`${groups.length} group${groups.length > 1 ? 's' : ''} taken apart.`); ed.draw(); ed.refreshPanels(); }); return; }
   ed.commit('Explode', () => {
     for (const e of sel) {
       if (e.t === 'insert') { const s = ed.syms[e.sym]; if (!s) continue; ed.remove(e); for (const se of s.ents) ed.add({ ...G.xform(se, e.m), id: undefined, sheet: e.sheet, pen: se.pen || e.pen, lt: se.lt || e.lt }); n++; }

@@ -9,6 +9,7 @@ import { renderCanvas, paintLists, paintImages, viewXf, INK, drawingKey } from '
 import { SCALES, scaleLabel } from '../sheets/doc.js';
 import { sendSelection } from '../sendto.js';
 import { linkDialog, goToView, resolveTarget, placeDetailView } from '../callouts.js';
+import { partUses, useLines } from '../partuses.js';
 import { formatLength, parseLength, formatArea } from '../units.js';
 import { library, libItem, catOf, fieldsFor } from '../library.js';
 import { detailsDialog, money } from '../compInfo.js';
@@ -843,8 +844,10 @@ export class Drawings {
   }
   deleteDrawing(d) {
     const list = this.model.drawings; if (list.length < 2) { this.ui.toast('A project keeps at least one drawing.'); return; }
-    this.ui.confirm(`Delete “${d.name}”?`, 'Its copies placed in models are removed too. You can undo this.', 'Delete drawing', () => {
+    const r = partUses(this.model, d.id, null); const onSheets = r.uses.filter((u) => u.kind === 'sheet');
+    this.ui.confirm(`Delete “${d.name}”?`, `Its copies placed in models are removed too${onSheets.length ? `, and so ${onSheets.length === 1 ? 'is the sheet view' : `are the ${onSheets.length} sheet views`} showing it (${onSheets.map((u) => u.label).join('; ')})` : ''}${r.marks ? `. ${r.marks} mark${r.marks > 1 ? 's' : ''} pointing to ${onSheets.length === 1 ? 'it' : 'them'} will show ?` : ''}. You can undo this.`, 'Delete drawing', () => {
       this.app.begin('Delete drawing'); const id = d.id; list.splice(list.indexOf(d), 1);
+      for (const u of onSheets) u.page.items = u.page.items.filter((x) => x !== u.it);
       const def = [...this.model.defs.values()].find((x) => x.kind === 'drawing' && x.drawing === id);
       if (def) { const strip = (x) => { x.insts = x.insts.filter((i) => i.def !== def.id); x.insts.forEach((i) => strip(this.model.def(i.def))); }; strip(this.model.root); this.model.defs.delete(def.id); this.model.version++; }
       for (const m of this.model.models) if (m.geo) { const gone = new Set(m.geo.defs.filter((x) => x.kind === 'drawing' && x.drawing === id).map((x) => x.id)); if (gone.size) { m.geo.defs = m.geo.defs.filter((x) => !gone.has(x.id)); for (const x of m.geo.defs) x.insts = x.insts.filter((i) => !gone.has(i.def)); } }
@@ -1088,7 +1091,8 @@ export class Drawings {
     h += `</div><textarea id="p-notes" rows="2" placeholder="${notes === '__mixed' ? 'Different notes on each — typing replaces them all' : 'Notes'}">${notes && notes !== '__mixed' ? esc(notes) : ''}</textarea>`;
     const ins = ents.length === 1 && ents[0].t === 'insert' ? this.syms[ents[0].sym] : null; const plantOne = ents.length === 1 && ents[0].t === 'plant';
     h += `<div class="row">${ins?.lib && libItem(ins.lib) ? '<button class="btn" id="p-details">Details…</button>' : ''}${plantOne ? '<button class="btn" id="p-pdetails">Plant details…</button>' : ''}${ents.length > 1 && tags.length === 0 ? '' : ''}<button class="btn" id="p-similar" title="Select every object like this on visible sheets">Select similar</button><button class="btn" id="p-front">To top of sheet</button><button class="btn" id="p-del">Erase</button></div>`;
-    if (oneGroup) h = `<div class="kv">${this.row('Name', `<input type="text" id="p-gname" value="${esc(oneGroup.name)}">`)}</div><div class="row" style="gap:6px;margin:4px 0 10px"><button class="btn" id="p-gedit">Edit group</button><button class="btn" id="p-gun">Ungroup</button></div>` + h;
+    const gUses = oneGroup ? partUses(this.model, dw.id, [oneGroup.id]) : null;
+    if (oneGroup) h = `<div class="kv">${this.row('Name', `<input type="text" id="p-gname" value="${esc(oneGroup.name)}">`)}${gUses.uses.length ? this.row('Used in', `<span class="v">${useLines(gUses).map((l, i) => `<a href="#" class="linkbtn" data-guse="${i}" style="padding:0;display:block">${esc(l)}</a>`).join('')}${gUses.marks ? `<span style="display:block;color:var(--muted)">${gUses.marks} mark${gUses.marks > 1 ? 's' : ''} point there</span>` : ''}</span>`) : ''}</div><div class="row" style="gap:6px;margin:4px 0 10px"><button class="btn" id="p-gedit">Edit group</button><button class="btn" id="p-gun">Ungroup</button></div>` + h;
     const tagSel = ents.length === 1 && ents[0].t === 'callout' ? ents[0] : null;
     if (tagSel) h = `<div class="row" style="gap:6px;margin:4px 0 10px">${tagSel.target ? '<button class="btn" id="p-tgo">Go to view</button>' : ''}<button class="btn" id="p-tlink">${tagSel.target ? 'Link to another view…' : 'Link to a view…'}</button></div>` + h;
     el.innerHTML = h;
@@ -1097,6 +1101,11 @@ export class Drawings {
       const nm = $('p-gname'); nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') nm.blur(); };
       nm.onchange = () => { const v = nm.value.trim(); if (!v) return; this.app.begin('Rename group'); oneGroup.name = v; this.changed(); this.draw(); };
       $('p-gedit').onclick = () => this.openGroup(oneGroup.id); $('p-gun').onclick = () => this.run('UNGROUP');
+      el.querySelectorAll('[data-guse]').forEach((a) => a.onclick = (ev) => { ev.preventDefault(); const sheets = gUses.uses.filter((u) => u.kind === 'sheet'); const lines = useLines(gUses); const i = +a.dataset.guse;
+        if (i < sheets.length) { goToView(this.ui, this.app, sheets[i].it.id); return; }
+        const u = gUses.uses.find((x) => x.kind === 'model' && lines[i].startsWith(x.label)); if (!u) return;
+        this.ui.setMode('model'); if (!u.live && u.entry) this.app.switchModel(u.entry.id);
+        const inst = this.app.model.root.insts.find((x) => x.id === u.inst.id); if (inst) { this.app.clearSel(false); this.app.selItem({ type: 'inst', id: inst.id }); this.app.selChanged(); } });
     }
     const set = (label, fn) => { this.app.begin(label); for (const e of ents) fn(e); this.changed(); };
     $('p-sheet').onchange = (e) => { const to = e.target.value; const nm = dw.sheets.find((x) => x.id === to)?.name; const n = this.sel.size; set('Move to sheet', (x) => { x.sheet = to; }); if (to !== this.activeSheet().id) { this.sel.clear(); this.msg(`${n} object(s) moved to “${nm}”.`); this.draw(); this.refreshPanels(); } };

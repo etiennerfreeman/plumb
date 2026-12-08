@@ -58,6 +58,11 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
   - Entity `{ t: 'callout', kind: 'section', p1, p2, side, depth: null, target }`. `side` +1 means it looks to the left of p1→p2 in drawing coordinates. `sectionGeom` draws a center-line cut and, at each end, a split bubble with a solid arrowhead.
   - The Sheets panel for a drawing lists its marks (Link… / Flip direction / Delete). Drawings has right-click → Flip direction.
   - Callout strokes, fills and texts aren't clipped by a sheet item's frame (`callout` flag), since marks often reach past it.
+- Sent parts are protected (2026-12-07; UI/UX point 4):
+  - `src/partuses.js` finds where groups are used: `partUses(model, dwId, gids)` covers sheet items with `dgroup`, model placements in every model (including inactive models' saved geometry) and marks pointing at those sheet views.
+  - Ungroup / Explode of a group in use, and Erase of a whole group in use, ask first (`guardParts`): Cancel, "… and show the whole drawing there" (clears `dgroup`), or "… and remove those views". The fix runs inside the same undo step. Erasing only part of a group, or a group nobody uses, just erases.
+  - Entity Info for a group lists "Used in" with links: a sheet view jumps there; a model placement opens Models (switching model if needed) with it selected.
+  - Deleting a drawing names the sheet views showing it, removes them along with the model placements, and warns that marks pointing to them will show "?".
 - The Section mark tool's steps (Founder, 2026-12-06): first pick the drawing (square cursor; skipped if one drawing is already selected), then click anywhere, inside or outside it, to start the cut, then the end, then the side. Esc leaves the tool.
 - Cursors are consistent in every space (Founder, 2026-12-06): an **arrow** when nothing is in progress, a **square** when Plumb wants you to pick something, and a **crosshair** when drawing or placing.
   - Drawings: idle is the system arrow (no drawn crosshair any more). The editor draws its own pickbox for select/pick prompts and its own crosshair for point prompts (system cursor hidden then). The Hand is grab.
