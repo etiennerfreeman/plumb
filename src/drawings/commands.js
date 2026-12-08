@@ -1,7 +1,7 @@
 // AutoCAD-style commands as generators. Each `yield` asks the editor for input (a point, a selection, a value...).
 import * as G from './geom.js';
 import * as GR from './groups.js';
-import { linkDialog } from '../callouts.js';
+import { linkDialog, snapAng } from '../callouts.js';
 import { guardParts } from '../partuses.js';
 import { formatLength, parseLength } from '../units.js';
 import { MeshData } from '../mesh.js';
@@ -453,6 +453,18 @@ export function* SECTIONMARK(ed) {
   let e; ed.commit('Section mark', () => { e = ed.add({ t: 'callout', kind: 'section', p1: a, p2: b, side: sideOf(q), depth: null }); });
   ed.end(); linkDialog(ed.ui, ed.app, e, { fresh: true });
 }
+// an elevation mark: its centre, then one click per direction looked (up to 4; Enter when done)
+export function* ELEVMARK(ed) {
+  const c = yield ed.reqPoint('Elevation mark: centre:'); if (!c || c.option) return; const angs = [];
+  const angOfQ = (q, shift) => snapAng(Math.atan2(q.y - c.y, q.x - c.x), shift);
+  while (angs.length < 4) {
+    const q = yield ed.reqPoint(angs.length ? 'Click another direction, or Enter to finish:' : 'Click the direction it looks (snaps to 45°):', { noSnap: true, preview: (p) => [{ t: 'callout', kind: 'elevation', c, arrows: [...angs, angOfQ(p, false)].map((ang) => ({ ang })) }] });
+    if (!q || q.option) break; const a = angOfQ(q, false); if (!angs.some((x) => Math.abs(x - a) < 1e-6)) angs.push(a);
+  }
+  if (!angs.length) return;
+  let e; ed.commit('Elevation mark', () => { e = ed.add({ t: 'callout', kind: 'elevation', c, arrows: angs.map((ang) => ({ ang })) }); });
+  ed.end(); linkDialog(ed.ui, ed.app, e, { fresh: true });
+}
 export function* ERASE(ed) {
   const sel = yield* selection(ed); if (!sel.length) return; const dw = ed.dw;
   // groups this erases completely (a sent part among them is checked first)
@@ -753,7 +765,7 @@ export const COMMANDS = {
   MOVE: { fn: MOVE, alias: ['M'], label: 'Move' }, COPY: { fn: COPY, alias: ['CO', 'CP', 'ARRAY', 'AR', 'ARRAYRECT', 'ARRAYPATH'], label: 'Copy' }, ROTATE: { fn: ROTATE, alias: ['RO'], label: 'Rotate' },
   SCALE: { fn: SCALE, alias: ['SC'], label: 'Scale' }, SCALEIMAGE: { fn: SCALEIMAGE, alias: ['SCI'], label: 'Scale image' }, MIRROR: { fn: MIRROR, alias: ['MI'], label: 'Mirror' }, OFFSET: { fn: OFFSET, alias: ['O'], label: 'Offset' },
   TRIM: { fn: TRIM, alias: ['TR'], label: 'Trim' }, EXTEND: { fn: EXTEND, alias: ['EX'], label: 'Extend' }, FILLET: { fn: FILLET, alias: ['F'], label: 'Fillet' },
-  ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, GROUP: { fn: GROUP, alias: ['G'], label: 'Group' }, DETAILTAG: { fn: DETAILTAG, alias: ['DT'], label: 'Detail tag' }, SECTIONMARK: { fn: SECTIONMARK, alias: ['SM'], label: 'Section mark' }, UNGROUP: { fn: UNGROUP, alias: ['UG'], label: 'Ungroup' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
+  ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, GROUP: { fn: GROUP, alias: ['G'], label: 'Group' }, DETAILTAG: { fn: DETAILTAG, alias: ['DT'], label: 'Detail tag' }, SECTIONMARK: { fn: SECTIONMARK, alias: ['SM'], label: 'Section mark' }, ELEVMARK: { fn: ELEVMARK, alias: ['EM'], label: 'Elevation mark' }, UNGROUP: { fn: UNGROUP, alias: ['UG'], label: 'Ungroup' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
   DIST: { fn: DIST, alias: ['DI', 'DISTANCE', 'MEASURE', 'MEA', 'MEASUREGEOM'], label: 'Measure distance' },
   AREA: { fn: AREA, alias: ['AA'], label: 'Measure area' }, ID: { fn: ID, alias: [], label: 'Point coordinates' },
   TEXT: { fn: TEXT, alias: ['T', 'DT', 'MT', 'MTEXT', 'DTEXT'], label: 'Text' }, DIMLINEAR: { fn: DIMLINEAR, alias: ['DLI', 'DIM', 'DIMENSION', 'DIMHOR', 'DIMVER'], label: 'Linear dimension' },

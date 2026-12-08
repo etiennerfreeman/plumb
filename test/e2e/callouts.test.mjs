@@ -38,12 +38,13 @@ test('DT places a detail tag; with no typed views it offers a new detail view, w
 test('the bubble keeps up: renumbering the view or the sheet, moving it to another sheet; "?" once the view is deleted', async () => {
   const { page, errors } = await app.open(); await setup(page);
   // a typed view to link to, on the Overview sheet
-  const tid = await page.evaluate(() => { const S = plumb.sheets; S.ensureDoc(); const p = S.doc.pages[0]; p.number = 'A-101'; const v = p.items.find((i) => i.type === 'view'); v.vtype = 'plan'; v.vnum = '4'; return v.id; });
+  // (a light 2D drawing view: a big 3D model view takes too long to re-render in the test machine's software graphics)
+  const tid = await page.evaluate(() => { const S = plumb.sheets; S.ensureDoc(); const p = S.doc.pages[0]; p.number = 'A-101'; const v = { id: 'wTarget', type: 'drawing', x: 1, y: 6, w: 3, h: 2, drawingId: plumb.model.drawings[0].id, scale: 96, cx: 0, cy: 0, hidden: [], caption: 'Plan', vtype: 'plan', vnum: '4' }; p.items.push(v); return v.id; });
   await typ(page, 'DT', '240,240', '60', '480,420');
   await page.waitForSelector('.modal #co-to'); await page.selectOption('#co-to', tid); await page.click('.modal [data-ok]'); await page.waitForTimeout(300);
   assert.equal((await tag(page)).target, tid);
   assert.deepEqual(await bubble(page), ['4', 'A-101']);
-  await page.evaluate(() => { const v = plumb.sheets.doc.pages[0].items.find((i) => i.type === 'view' && i.vtype); v.vnum = '7'; plumb.sheets.doc.pages[0].number = 'L-201'; });
+  await page.evaluate(() => { const v = plumb.sheets.doc.pages[0].items.find((i) => i.id === 'wTarget'); v.vnum = '7'; plumb.sheets.doc.pages[0].number = 'L-201'; });
   assert.deepEqual(await bubble(page), ['7', 'L-201'], 'renumbered');
   // moved to another sheet (keeps its id)
   await page.evaluate((tid) => { const S = plumb.sheets; S.ui.setMode('sheets'); S.pageIdx = 0; S.sel = new Set([tid]); S.moveToSheet('_new'); }, tid); await page.waitForTimeout(300);
@@ -59,7 +60,7 @@ test('the bubble keeps up: renumbering the view or the sheet, moving it to anoth
 
 test('double-click a linked tag to jump to its view; an unlinked one opens the link card; Entity Info and right-click', async () => {
   const { page, errors } = await app.open(); await setup(page);
-  const tid = await page.evaluate(() => { const S = plumb.sheets; S.ensureDoc(); const p = S.doc.pages[0]; const v = p.items.find((i) => i.type === 'view'); v.vtype = 'plan'; v.vnum = '2'; return v.id; });
+  const tid = await page.evaluate(() => { const S = plumb.sheets; S.ensureDoc(); const p = S.doc.pages[0]; const v = { id: 'wTarget', type: 'drawing', x: 1, y: 6, w: 3, h: 2, drawingId: plumb.model.drawings[0].id, scale: 96, cx: 0, cy: 0, hidden: [], caption: 'Plan', vtype: 'plan', vnum: '2' }; p.items.push(v); return v.id; });
   await typ(page, 'DT', '240,240', '60', '480,420');
   await page.waitForSelector('.modal #co-to'); await page.click('.modal [data-x]'); // "Later": stays unlinked
   assert.equal((await tag(page)).target, undefined); assert.deepEqual(await bubble(page), ['?', '?']);
@@ -187,5 +188,62 @@ test('cursors agree in every space: arrow when nothing is in progress, a square 
   const mc = (tool) => page.evaluate((tool) => { plumb.setTool(tool); return getComputedStyle(document.querySelector('.viewport-canvas')).cursor; }, tool);
   assert.equal(await mc('select'), 'default'); assert.match(await mc('paint'), /^url\(/); assert.equal(await mc('line'), 'crosshair');
   await page.evaluate(() => plumb.setTool('select'));
+  assert.deepEqual(errors, []);
+});
+
+// a plan with two elevation views on the sheet to point at
+async function planSheet(page) {
+  await page.evaluate(() => plumb.ui.setMode('drawings')); await page.waitForTimeout(300);
+  return page.evaluate(() => {
+    const ed = plumb.drawings; const dw = ed.dw; dw.ents = []; dw.groups = []; const sh = dw.sheets[0].id;
+    for (const [a, b] of [[[0, 0], [200, 0]], [[200, 0], [200, 120]], [[200, 120], [0, 120]], [[0, 120], [0, 0]]]) dw.ents.push({ id: 'e' + Math.random().toString(36).slice(2, 8), t: 'line', a: { x: a[0], y: a[1] }, b: { x: b[0], y: b[1] }, sheet: sh });
+    plumb.ui.setMode('sheets'); const S = plumb.sheets; S.addPage(); const p = S.page(); p.number = 'A-201';
+    p.items.push({ id: 'wPlan', type: 'drawing', x: 1, y: 1, w: 6, h: 4, drawingId: dw.id, scale: 48, cx: 100, cy: 60, hidden: [], frame: true, caption: 'Plan', vtype: 'plan', vnum: '1' },
+      { id: 'wE', type: 'drawing', x: 8, y: 1, w: 3, h: 2, drawingId: dw.id, scale: 96, cx: 100, cy: 60, hidden: [], frame: true, caption: 'East elevation', vtype: 'elevation', vnum: '2' },
+      { id: 'wN', type: 'drawing', x: 8, y: 4, w: 3, h: 2, drawingId: dw.id, scale: 96, cx: 100, cy: 60, hidden: [], frame: true, caption: 'North elevation', vtype: 'elevation', vnum: '3' });
+    S.render(true);
+  });
+}
+
+test('Sheets: an elevation mark with two pointers links each to its own elevation; sheet number in the middle', async () => {
+  const t = await app.open(); const { page, errors } = t; await planSheet(page);
+  await page.click('[data-stool="elevmark"]');
+  assert.match(await page.evaluate(() => getComputedStyle(plumb.sheets.stage).cursor), /^url\(/, 'square: pick the plan');
+  await t.click(await t.sheetPt(3, 3)); // the plan
+  await t.click(await t.sheetPt(4, 3)); // centre
+  await t.click(await t.sheetPt(5, 3.05)); // east (snaps)
+  await t.click(await t.sheetPt(4.04, 2)); // north
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.modal [data-arrow]');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.modal [data-arrow]')].map((s) => s.value)), ['wE', 'wN'], 'each pointer offered the next elevation');
+  assert.match(await page.locator('.modal').innerText(), /Looking east[\s\S]*Looking north/);
+  await page.click('.modal [data-ok]'); await page.waitForTimeout(300);
+  const e = await page.evaluate(() => plumb.model.drawings[0].ents.find((x) => x.kind === 'elevation'));
+  assert.deepEqual(e.arrows.map((a) => [+a.ang.toFixed(4), a.target]), [[0, 'wE'], [+(Math.PI / 2).toFixed(4), 'wN']]);
+  const L = await page.evaluate(() => { const ed = plumb.drawings; const dw = plumb.model.drawings[0]; return ed.G.drawList({ ...dw, ents: dw.ents.filter((x) => x.t === 'callout') }, ed.syms, 48).texts.map((t) => t.text); });
+  assert.deepEqual(L, ['A-201', '2', '3'], 'sheet in the middle, each pointer its number');
+  await shot(page, 'elevmark');
+  // not drawn inside either elevation it points to
+  assert.equal(await page.evaluate(() => { const ed = plumb.drawings; const dw = plumb.model.drawings[0]; return ed.G.drawList({ ...dw, ents: dw.ents.filter((x) => x.t === 'callout') }, ed.syms, 48, { inView: 'wN' }).texts.length; }), 0);
+  // the panel lists it with both targets
+  await page.evaluate(() => { const S = plumb.sheets; S.sel = new Set(['wPlan']); S.renderPanel(); });
+  assert.match(await page.evaluate(() => document.body.innerText), /Elevation mark\s*→ 2 \/ A-201, 3 \/ A-201/);
+  assert.deepEqual(errors, []);
+});
+
+test('Drawings: EM with one pointer is a split bubble; double-clicking a two-pointer mark offers both views', async () => {
+  const t = await app.open(); const { page, errors } = t; await planSheet(page);
+  await page.evaluate(() => plumb.ui.setMode('drawings')); await page.waitForTimeout(300);
+  await page.evaluate(() => { const ed = plumb.drawings; ed.v.cx = 100; ed.v.cy = 60; ed.v.z = 2; ed.draw(); });
+  await typ(page, 'EM', '100,60', '160,62', '');
+  await page.waitForSelector('.modal [data-arrow]'); await page.click('.modal [data-ok]'); await page.waitForTimeout(200);
+  assert.deepEqual(await bubble(page), ['2', 'A-201'], 'one pointer: number over sheet');
+  // a two-pointer mark: double-click → choose
+  await page.evaluate(() => { const ed = plumb.drawings; ed.dw.ents = ed.dw.ents.filter((x) => x.t !== 'callout'); ed.commit('t', () => ed.add({ t: 'callout', kind: 'elevation', c: { x: 100, y: 60 }, arrows: [{ ang: 0, target: 'wE' }, { ang: Math.PI / 2, target: 'wN' }] })); });
+  const c = await t.drawPt(100, 60); await page.mouse.dblclick(c.x, c.y); await page.waitForTimeout(300);
+  const items = await page.evaluate(() => [...document.querySelectorAll('.menu button')].map((b) => b.textContent));
+  assert.equal(items.length, 2); assert.match(items[1], /3 \/ A-201\s+North elevation/);
+  await page.click('.menu >> text=North elevation'); await page.waitForTimeout(400);
+  assert.deepEqual(await page.evaluate(() => [plumb.mode, [...plumb.sheets.sel]]), ['sheets', ['wN']]);
   assert.deepEqual(errors, []);
 });

@@ -25,6 +25,7 @@ const label = (v) => `${v.num ? `${v.num} / ${v.sheet}` : `(no number) ${v.sheet
 
 // pick the view a callout points to, leave it unlinked, or place a new view for it
 export function linkDialog(ui, app, ent, { fresh = false, onDone = null } = {}) {
+  if (ent.kind === 'elevation') { elevLinkDialog(ui, app, ent, { fresh, onDone }); return; }
   const section = ent.kind === 'section'; const what = section ? 'section mark' : 'detail tag';
   const views = allViews(app.model).filter((v) => v.type).sort((a, b) => (section ? (b.type === 'section') - (a.type === 'section') : 0)); const pages = app.model.doc?.pages || [];
   const pre = ent.target || (section && fresh ? views.find((v) => v.type === 'section')?.id : '') || '';
@@ -47,6 +48,44 @@ export function linkDialog(ui, app, ent, { fresh = false, onDone = null } = {}) 
     };
   });
 }
+// an elevation mark: one choice per pointer (elevation views first, each pointer offered the next one not yet used)
+const COMPASS = (a) => ['east', 'north-east', 'north', 'north-west', 'west', 'south-west', 'south', 'south-east'][Math.round((((a * 180) / Math.PI + 360) % 360) / 45) % 8];
+function elevLinkDialog(ui, app, ent, { fresh, onDone }) {
+  const views = allViews(app.model).filter((v) => v.type).sort((a, b) => (b.type === 'elevation') - (a.type === 'elevation'));
+  const elevs = views.filter((v) => v.type === 'elevation'); const used = new Set(); const pre = (ent.arrows || []).map((a) => {
+    if (a.target) { used.add(a.target); return a.target; } if (!fresh) return ''; const v = elevs.find((x) => !used.has(x.id)); if (v) used.add(v.id); return v?.id || ''; });
+  ui.modal(`<h2>${fresh ? 'Elevation mark placed' : 'Link elevation mark'}</h2>
+    <div class="kv">${(ent.arrows || []).map((a, i) => `<span class="k">Looking ${COMPASS(a.ang)}</span><select data-arrow="${i}"><option value="">Nothing yet (shows ?)</option>${views.map((v) => `<option value="${esc(v.id)}" ${v.id === pre[i] ? 'selected' : ''}>${esc(label(v))}</option>`).join('')}</select>`).join('')}</div>
+    <div class="empty">${views.length ? 'Only views with a drawing type are listed (elevations first). Give a view a type in Sheets to see it here.' : 'No views have a drawing type yet: set each elevation’s Drawing type in Sheets, then link this mark (double-click it).'}</div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" data-x>${fresh ? 'Later' : 'Cancel'}</button><button class="btn primary" data-ok>OK</button></div>`, (m, close) => {
+    m.querySelector('[data-x]').onclick = () => { close(); onDone?.(); };
+    m.querySelector('[data-ok]').onclick = () => { const vals = [...m.querySelectorAll('[data-arrow]')].map((x) => x.value || null); close(); setTargets(app, ent, vals); onDone?.(); };
+  });
+}
+function setTargets(app, ent, vals) {
+  const dw = (app.model.drawings || []).find((d) => d.ents.some((x) => x.id === ent.id)); if (!dw) return; const e = dw.ents.find((x) => x.id === ent.id);
+  app.begin('Link elevation mark'); e.arrows = (e.arrows || []).map((a, i) => { const c = { ...a }; if (vals[i]) c.target = vals[i]; else delete c.target; return c; });
+  afterDrawingChange(app, dw);
+}
+// the views a callout points to (an elevation mark can point to several)
+export const targetsOf = (e) => (e.kind === 'elevation' ? (e.arrows || []).map((a) => a.target).filter(Boolean) : e.target ? [e.target] : []);
+// double-click: go to its view; with several, choose; with none, link it
+export function openCallout(ui, app, e, x, y) {
+  const ts = targetsOf(e); const live = ts.filter((id) => allViews(app.model).some((v) => v.id === id));
+  if (!live.length) { linkDialog(ui, app, e); return; }
+  if (live.length === 1) { goToView(ui, app, live[0]); return; }
+  const views = allViews(app.model); ui.menu(x, y, live.map((id) => { const v = views.find((q) => q.id === id); return { label: `Go to ${label(v)}`, run: () => goToView(ui, app, id) }; }));
+}
+// an elevation mark drawn on a sheet over a drawing: c and pointer clicks in paper inches, stored in the drawing
+export function elevationFromSheet(app, it, c, angs) {
+  const dw = (app.model.drawings || []).find((d) => d.id === it.drawingId); if (!dw) return null; const S = it.scale || dw.scale || 48;
+  const hid = new Set(it.hidden || []); const act = dw.sheets.find((s) => s.id === dw.active && !s.hidden && !hid.has(s.id)) || dw.sheets.find((s) => !s.hidden && !hid.has(s.id)) || dw.sheets[0];
+  const e = { id: G.eid(), t: 'callout', kind: 'elevation', c: { x: it.cx + (c.x - (it.x + it.w / 2)) * S, y: it.cy - (c.y - (it.y + it.h / 2)) * S }, arrows: angs.map((ang) => ({ ang })), sheet: act.id, pen: null, ...(it.dgroup ? { grp: it.dgroup } : {}) };
+  app.begin('Elevation mark'); dw.ents.push(e); afterDrawingChange(app, dw); return e;
+}
+// pointers snap to the nearest 45° (hold Shift for any angle); a, ang in the drawing's coordinates
+export const snapAng = (ang, free) => (free ? ang : Math.round(ang / (Math.PI / 4)) * (Math.PI / 4));
+
 // works from Drawings or Sheets: finds the drawing the callout is in
 function setTarget(app, ent, id) {
   const dw = (app.model.drawings || []).find((d) => d.ents.some((x) => x.id === ent.id)); if (!dw) return; const e = dw.ents.find((x) => x.id === ent.id);

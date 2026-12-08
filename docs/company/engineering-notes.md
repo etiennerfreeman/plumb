@@ -58,6 +58,13 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
   - Entity `{ t: 'callout', kind: 'section', p1, p2, side, depth: null, target }`. `side` +1 means it looks to the left of p1→p2 in drawing coordinates. `sectionGeom` draws a center-line cut and, at each end, a split bubble with a solid arrowhead.
   - The Sheets panel for a drawing lists its marks (Link… / Flip direction / Delete). Drawings has right-click → Flip direction.
   - Callout strokes, fills and texts aren't clipped by a sheet item's frame (`callout` flag), since marks often reach past it.
+- Elevation marks (2026-12-08):
+  - **Placing:** the Sheets tool `elevmark` (pick the drawing, click the centre, then one click per direction it looks; up to 4; Enter finishes), or `EM` in Drawings. Pointers snap to 45°, or any angle with Shift in Sheets.
+  - Entity `{ t: 'callout', kind: 'elevation', c, arrows: [{ ang, target }] }`, with ang in drawing coordinates. `elevGeom` draws the US interior-elevation indicator: a circle with a solid pointer per direction.
+  - **Labels:** one pointer gives a split bubble (number over sheet). Several give the sheet number in the middle and each pointer's number past its tip (as "num/sheet" if that view is on another sheet).
+  - **Linking:** the link card has one choice per pointer ("Looking east"…), with elevation views first and each pointer offered the next one not yet used.
+  - **Double-click** goes to its view, or offers a menu when it has several (`openCallout`). `targetsOf(e)` gives a callout's targets.
+  - Callout kinds a Plumb doesn't know (`CALLOUT_KINDS`) are now skipped rather than misdrawn, so future kinds won't need a format bump. File format 7 adds elevation marks; redeploy the viewer.
 - Sent parts are protected (2026-12-07; UI/UX point 4):
   - `src/partuses.js` finds where groups are used: `partUses(model, dwId, gids)` covers sheet items with `dgroup`, model placements in every model (including inactive models' saved geometry) and marks pointing at those sheet views.
   - Ungroup / Explode of a group in use, and Erase of a whole group in use, ask first (`guardParts`): Cancel, "… and show the whole drawing there" (clears `dgroup`), or "… and remove those views". The fix runs inside the same undo step. Erasing only part of a group, or a group nobody uses, just erases.

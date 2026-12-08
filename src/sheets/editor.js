@@ -11,7 +11,7 @@ import { deliver } from '../io.js';
 import { paintDrawingItem, markerRaster } from '../drawings/render.js';
 import { drawingBox, drawList } from '../drawings/geom.js';
 import { partOf, group as groupOf } from '../drawings/groups.js';
-import { sectionFromSheet, linkDialog, allViews, afterDrawingChange } from '../callouts.js';
+import { sectionFromSheet, elevationFromSheet, snapAng, linkDialog, allViews, afterDrawingChange, targetsOf } from '../callouts.js';
 import { formatLength } from '../units.js';
 import { computeTakeoff, scopes, money } from '../takeoff.js';
 
@@ -20,6 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const ic = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const SICONS = {
+  elevmark: ic('<circle cx="12" cy="12" r="4.2"/><path d="M12 3.5 15 7.8H9zM20.5 12 16.2 15V9z" fill="currentColor"/>'),
   secmark: ic('<path d="M4 12h16" stroke-dasharray="5 2 1.5 2"/><circle cx="4.5" cy="12" r="2.6"/><circle cx="19.5" cy="12" r="2.6"/><path d="M2 12h5M17 12h5M4.5 9.4 4.5 6M19.5 9.4V6"/>'),
   select: ic('<path d="M6 3.5 18.5 12l-5.6 1.2L10 19z" fill="currentColor" fill-opacity=".12"/>'),
   drawing: ic('<path d="M4 20h16M4 20V8l6-4 6 4v12"/><path d="M8 20v-6h4v6" stroke-dasharray="2 1.5"/>'),
@@ -32,8 +33,9 @@ const SICONS = {
   image: ic('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-4.5 3.5 3 3-2.5 4.5 4"/>'),
   symbol: ic('<circle cx="12" cy="13" r="7"/><path d="M12 3v3M12 8l-3 8 3-2 3 2z" fill="currentColor" fill-opacity=".25"/>'),
 };
-const TOOLS = [['select', 'Select', 'Space'], ['view', 'View', 'W'], ['drawing', 'Drawing (vector, to scale)', 'G'], ['text', 'Text', 'T'], ['label', 'Label', 'L'], ['dimension', 'Dimension', 'D'], ['rect', 'Rectangle', 'R'], ['line', 'Line', 'N'], ['image', 'Image', 'I'], ['secmark', 'Section mark (on a drawing)', ''], ['symbol', 'Legend, north arrow, scale bar', '']];
+const TOOLS = [['select', 'Select', 'Space'], ['view', 'View', 'W'], ['drawing', 'Drawing (vector, to scale)', 'G'], ['text', 'Text', 'T'], ['label', 'Label', 'L'], ['dimension', 'Dimension', 'D'], ['rect', 'Rectangle', 'R'], ['line', 'Line', 'N'], ['image', 'Image', 'I'], ['secmark', 'Section mark (on a drawing)', ''], ['elevmark', 'Elevation mark (on a drawing)', ''], ['symbol', 'Legend, north arrow, scale bar', '']];
 const HINTS = {
+  elevmark: 'Elevation mark: click its centre, then click each direction it looks (up to 4, snapping to 45°; Shift for any angle). Enter finishes.',
   secmark: 'Section mark: click where the cut starts (inside or outside the drawing), then where it ends (Shift keeps it straight), then the side you’re looking toward.',
   select: 'Click to select, drag to move. Double-click a view to orbit or pan it, a text or dimension to edit it, the title block to edit the template.',
   view: 'Drag a frame for a model view (or click for a default size). Pick its scene, style and scale in the panel.',
@@ -304,7 +306,7 @@ export class Sheets {
     document.querySelectorAll('[data-stool]').forEach((b) => b.classList.toggle('on', b.dataset.stool === t));
     this.root.dataset.tool = t;
     $('hint').textContent = HINTS[t] || '';
-    if (t === 'secmark') this.secmarkStart(); else this.root.classList.remove('picking');
+    if (t === 'secmark' || t === 'elevmark') this.secmarkStart(); else this.root.classList.remove('picking');
     if (t === 'symbol') this.ui.toast(`Placing: ${{ legend: 'materials legend', north: 'north arrow', scalebar: 'scale bar', plants: 'plant schedule', estimate: 'estimate table' }[this.symbol]}`);
     this.render();
   }
@@ -408,16 +410,43 @@ export class Sheets {
   secmarkStart() {
     const one = this.sel.size === 1 ? this.byId([...this.sel][0]) : null;
     this.toolState = one?.type === 'drawing' ? { it: one } : { pick: true }; this.syncPicking();
-    $('hint').textContent = this.toolState.pick ? 'Section mark: click the drawing it cuts through.' : HINTS.secmark;
+    $('hint').textContent = this.toolState.pick ? (this.tool === 'elevmark' ? 'Elevation mark: click the drawing (a plan) it goes on.' : 'Section mark: click the drawing it cuts through.') : HINTS[this.tool];
   }
-  syncPicking() { this.root.classList.toggle('picking', this.tool === 'secmark' && !!this.toolState?.pick); }
+  syncPicking() { this.root.classList.toggle('picking', (this.tool === 'secmark' || this.tool === 'elevmark') && !!this.toolState?.pick); }
+  // the first click of either mark tool: pick the drawing
+  pickMarkDrawing(p) {
+    const it = this.items().filter((i) => i.type === 'drawing' && this.inBox(p, i)).at(-1);
+    if (!it) { this.ui.toast(`Click a drawing: ${this.tool === 'elevmark' ? 'an elevation mark goes on the plan it looks from' : 'a section mark goes on the drawing it cuts through'}.`, 3500); return; }
+    this.toolState = { it }; this.sel = new Set([it.id]); this.syncPicking(); $('hint').textContent = HINTS[this.tool]; this.render(true);
+  }
+  // paper y runs down, drawing y up: a pointer's angle in the drawing
+  paperAng(c, p, free) { return snapAng(Math.atan2(-(p.y - c.y), p.x - c.x), free); }
+  elevmarkDown(p, e) {
+    let S = this.toolState; if (!S) { this.secmarkStart(); S = this.toolState; }
+    if (S.pick) { this.pickMarkDrawing(p); return; }
+    if (!S.c) { S.c = p; S.angs = []; return; }
+    if (Math.hypot(p.x - S.c.x, p.y - S.c.y) * this.z < 8) return;
+    const a = this.paperAng(S.c, p, e?.shiftKey); if (!S.angs.some((x) => Math.abs(x - a) < 1e-6)) S.angs.push(a);
+    if (S.angs.length >= 4) this.elevmarkFinish();
+  }
+  elevmarkFinish() {
+    const S = this.toolState; if (!S?.c || !S.angs?.length) return false;
+    const ent = elevationFromSheet(this.app, S.it, S.c, S.angs);
+    this.toolState = null; this.preview = null; this.setTool('select'); this.render(true);
+    if (ent) linkDialog(this.ui, this.app, ent, { fresh: true, onDone: () => this.render(true) });
+    return true;
+  }
+  elevmarkMove(p, e) {
+    const S = this.toolState; const px = 1 / this.z; const blue = '#1d63ff'; let pv = '';
+    if (S?.c) {
+      const R = 0.22; const ray = (ang, op) => { const d = { x: Math.cos(ang), y: -Math.sin(ang) }; const t = { x: -d.y, y: d.x }; const q = [{ x: S.c.x + t.x * R, y: S.c.y + t.y * R }, { x: S.c.x + d.x * R * 1.75, y: S.c.y + d.y * R * 1.75 }, { x: S.c.x - t.x * R, y: S.c.y - t.y * R }]; return `<path d="M${q.map((v) => `${v.x} ${v.y}`).join('L')}Z" fill="${blue}" fill-opacity="${op}"/>`; };
+      pv = S.angs.map((a) => ray(a, 0.9)).join('') + (Math.hypot(p.x - S.c.x, p.y - S.c.y) * this.z > 8 ? ray(this.paperAng(S.c, p, e?.shiftKey), 0.45) : '') + `<circle cx="${S.c.x}" cy="${S.c.y}" r="${R}" fill="#fff" stroke="${blue}" stroke-width="${px * 1.5}"/>`;
+    }
+    this.preview = pv; this.render();
+  }
   secmarkDown(p, e) {
     let S = this.toolState; if (!S) { this.secmarkStart(); S = this.toolState; }
-    if (S.pick) {
-      const it = this.items().filter((i) => i.type === 'drawing' && this.inBox(p, i)).at(-1);
-      if (!it) { this.ui.toast('Click a drawing: a section mark goes on the drawing it cuts through.', 3500); return; }
-      this.toolState = { it }; this.sel = new Set([it.id]); this.syncPicking(); $('hint').textContent = HINTS.secmark; this.render(true); return;
-    }
+    if (S.pick) { this.pickMarkDrawing(p); return; }
     if (!S.a) { S.a = p; return; }
     if (!S.b) { const b = this.straight(S.a, p, e); if (Math.hypot(b.x - S.a.x, b.y - S.a.y) * this.z < 8) return; S.b = b; return; }
     const cross = (S.b.x - S.a.x) * (p.y - S.a.y) - (S.b.y - S.a.y) * (p.x - S.a.x); // paper y runs down: negative = left of a→b in the drawing
@@ -468,6 +497,7 @@ export class Sheets {
       this.render(true); return;
     }
     if (t === 'secmark') { this.secmarkDown(p, this.downEv); return; }
+    if (t === 'elevmark') { this.elevmarkDown(p, this.downEv); return; }
     if (t === 'view' || t === 'rect' || t === 'line' || t === 'text' || t === 'drawing') { this.drag = { kind: 'create', t, p0: p }; return; }
     if (t === 'label') {
       const snap = this.snapAt(p);
@@ -517,6 +547,7 @@ export class Sheets {
       return;
     }
     if (this.tool === 'secmark') { this.secmarkMove(p, e); return; }
+    if (this.tool === 'elevmark') { this.elevmarkMove(p, e); return; }
     if (this.tool === 'label' || this.tool === 'dimension') {
       this.cross = p;
       const snap = this.snapAt(p); this.snapMark = snap; const S = this.toolState; const px = 1 / z; let pv = '';
@@ -955,10 +986,11 @@ export class Sheets {
       if (map[k]) { e.preventDefault(); map[k](); }
       return true;
     }
+    if (e.key === 'Enter' && this.tool === 'elevmark' && this.elevmarkFinish()) return true;
     if (e.key === 'Escape') {
       if (this.ui.closeMenus()) return true;
       if (this.adjust) { this.adjust = null; this.render(true); return true; }
-      if (this.tool === 'secmark') { this.setTool('select'); return true; }
+      if (this.tool === 'secmark' || this.tool === 'elevmark') { this.setTool('select'); return true; }
       if (this.toolState) { this.toolState = null; this.preview = null; this.snapMark = null; this.render(); return true; }
       if (this.tool !== 'select') { this.setTool('select'); return true; }
       if (this.sel.size) { this.sel.clear(); this.render(true); return true; }
@@ -1000,8 +1032,8 @@ export class Sheets {
   // section marks and detail tags on a drawing shown here: relink, flip or delete them without leaving Sheets
   calloutRows(it) {
     const part = this.dwOf(it); if (!part) return ''; const cos = part.ents.filter((e) => e.t === 'callout'); if (!cos.length) return '';
-    const views = allViews(this.model); const to = (e) => { const v = views.find((x) => x.id === e.target); return v ? `${v.num ?? '?'} / ${v.sheet}` : e.target ? 'a deleted view' : 'nothing yet'; };
-    return `<div class="matgroup">Marks on this drawing</div>${cos.map((e) => `<div class="kv"><span class="k">${e.kind === 'section' ? 'Section mark' : 'Detail tag'}</span><span class="v">→ ${esc(to(e))}</span></div>
+    const views = allViews(this.model); const one = (id) => { const v = views.find((x) => x.id === id); return v ? `${v.num ?? '?'} / ${v.sheet}` : id ? 'a deleted view' : 'nothing yet'; }; const to = (e) => (e.kind === 'elevation' ? (e.arrows || []).map((a) => one(a.target)).join(', ') : one(e.target));
+    return `<div class="matgroup">Marks on this drawing</div>${cos.map((e) => `<div class="kv"><span class="k">${{ section: 'Section mark', elevation: 'Elevation mark' }[e.kind] || 'Detail tag'}</span><span class="v">→ ${esc(to(e))}</span></div>
       <div class="row" style="gap:6px;margin:0 0 8px"><button class="btn" data-co-link="${e.id}">Link…</button>${e.kind === 'section' ? `<button class="btn" data-co-flip="${e.id}">Flip direction</button>` : ''}<button class="btn" data-co-del="${e.id}">Delete</button></div>`).join('')}`;
   }
   coEnt(id) { for (const d of this.model.drawings || []) { const e = d.ents.find((x) => x.id === id); if (e) return { dw: d, e }; } return null; }

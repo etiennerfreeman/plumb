@@ -7,7 +7,7 @@
 //   3. add a test in test/unit/fileformat.test.mjs with a small file in the old shape
 // Migrations only ever move forward one step, and must work on files that are missing optional parts.
 
-export const FORMAT = 6;
+export const FORMAT = 7;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -43,6 +43,9 @@ export const MIGRATIONS = {
   // 5 → 6: section marks (callouts with kind 'section': p1, p2, side, depth). A format-5 viewer would draw them as
   // detail tags and fail, so it's told to update instead.
   5: () => {},
+  // 6 → 7: elevation marks (callouts with kind 'elevation': c, arrows [{ ang, target }]). From now on a callout kind
+  // a Plumb doesn't know is skipped instead of misdrawn, so later kinds won't need a bump of their own.
+  6: () => {},
 };
 
 export class NewerFileError extends Error {
