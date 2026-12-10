@@ -58,6 +58,11 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
   - Entity `{ t: 'callout', kind: 'section', p1, p2, side, depth: null, target }`. `side` +1 means it looks to the left of p1→p2 in drawing coordinates. `sectionGeom` draws a center-line cut and, at each end, a split bubble with a solid arrowhead.
   - The Sheets panel for a drawing lists its marks (Link… / Flip direction / Delete). Drawings has right-click → Flip direction.
   - Callout strokes, fills and texts aren't clipped by a sheet item's frame (`callout` flag), since marks often reach past it.
+- Rectangle tool in Models (fixed 2026-12-10, Founder report: "only snaps to the blue axis"):
+  - **Plane choice:** the plane is now chosen as the cursor moves (`RectTool.plane`). An arrow-key lock wins and can be pressed at any time, also after the first click (→ red, ← green, ↑ blue: the rectangle's normal; press again to release).
+  - **Starting on a corner or edge:** the rectangle follows whichever face under the cursor passes through the first corner. Before, the face found at the corner, often the top, fixed the plane.
+  - **Arrow lock:** with a lock on, the cursor's inference isn't axis-locked (`noLock`), since for rectangles the arrow means a plane, not a line. Before, it pinned the second corner to a line through the first and made zero-size rectangles.
+  - Tests: test/e2e/rectplane.test.mjs.
 - Splines in Drawings (Founder's request, 2026-12-08): SPLINE (`SPL`, toolbar Draw).
   - **Methods:** Fit (default) passes through the clicked points (global cubic B-spline interpolation, chord-length parameters, knots by averaging; it's sampled exactly at the fit points). CV makes them control vertices (clamped uniform cubic, through the ends only). Method is remembered.
   - **Options:** Close gives a periodic (smooth all round) curve. Undo drops the last point; Enter finishes.

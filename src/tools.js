@@ -203,16 +203,33 @@ class LineTool extends Tool {
 class RectTool extends Tool {
   reset() { this.c1 = null; this.view.setPreview(); }
   get busy() { return !!this.c1; }
-  status() { return this.c1 ? 'Click the opposite corner, or type width, depth (e.g. 8\',4\') and press Enter.' : 'Click the first corner. Draws on the face under the cursor, or the ground. Arrow keys pick a vertical plane.'; }
+  status() { return this.c1 ? 'Click the opposite corner, or type width, depth (e.g. 8\',4\') and press Enter. Arrow keys put it in a plane: → red, ← green, ↑ blue (again to release).' : 'Click the first corner. Draws on the face under the cursor, or the ground. Arrow keys pick a plane.'; }
   vcbLabel() { return 'Dimensions'; }
   corners(p) {
     const d = p.clone().sub(this.c1); const du = d.dot(this.u), dv = d.dot(this.v);
     this.du = du; this.dv = dv;
     return [this.c1.clone(), this.c1.clone().addScaledVector(this.u, du), this.c1.clone().addScaledVector(this.u, du).addScaledVector(this.v, dv), this.c1.clone().addScaledVector(this.v, dv)];
   }
+  setPlane(n, b) { this.n = n.clone().normalize(); const B = b || planeBasis(this.n); this.u = B.u; this.v = B.v; }
+  // which plane the rectangle lies in, decided as the cursor moves:
+  //  - an arrow-key lock wins (its axis is the rectangle's normal), and can be pressed at any time
+  //  - started on a corner or edge (not inside a face): it follows whichever face the cursor is over that passes
+  //    through the first corner, so a rectangle started on a box's top corner goes down the side when you move there
+  //  - otherwise the face (or ground) it was started on
+  plane(e) {
+    const app = this.app;
+    if (app.lock) { if (this._lockN !== app.lock) { this._lockN = app.lock; this.setPlane(axisInfo(app.lock).d); } return; }
+    if (this._lockN) { this._lockN = null; this.setPlane(this.n0, this.b0); }
+    if (!this.floating) return;
+    const inf = app.infer(e); const h = inf.hit;
+    if (h?.normal && Math.abs(this.c1.clone().sub(h.point).dot(h.normal)) < Math.max(1e-3, app.view.pixelWorld(this.c1) * 3)) {
+      const n = h.normal.clone().normalize(); if (!this.n || Math.abs(n.dot(this.n)) < 0.9999) this.setPlane(n, faceBasis(app, { ...inf, p: this.c1 }, n));
+    }
+  }
   move(e) {
     if (!this.c1) { const inf = this.app.infer(e); this.app.ui.marker(inf); return; }
-    const { p, inf } = planePoint(this.app, e, this.n, this.c1);
+    this.plane(e);
+    const { p, inf } = planePoint(this.app, e, this.n, this.c1, { noLock: !!this.app.lock }) /* an arrow key picks the plane here, not an axis line */;
     this.app.ui.marker(inf);
     const c = this.corners(p);
     const sq = Math.abs(Math.abs(this.du) - Math.abs(this.dv)) < Math.max(Math.abs(this.du), Math.abs(this.dv)) * 0.015;
@@ -225,10 +242,13 @@ class RectTool extends Tool {
   click(e) {
     if (!this.c1) {
       const inf = this.app.infer(e);
-      this.c1 = inf.p.clone(); this.n = planeNormalFor(this.app, inf); const b = faceBasis(this.app, inf, this.n) || planeBasis(this.n); this.u = b.u; this.v = b.v;
+      this.c1 = inf.p.clone(); const n = planeNormalFor(this.app, inf); const b = faceBasis(this.app, inf, n) || planeBasis(n);
+      this.n0 = n.clone(); this.b0 = b; this._lockN = null; this.setPlane(n, b);
+      this.floating = !this.app.lock && inf.type !== 'face'; // a corner or an edge: the plane follows the cursor
       return;
     }
-    const { p } = planePoint(this.app, e, this.n, this.c1);
+    this.plane(e);
+    const { p } = planePoint(this.app, e, this.n, this.c1, { noLock: !!this.app.lock });
     this.commit(this.corners(p));
   }
   commit(c) {
