@@ -58,6 +58,13 @@ Where things live and how to work on Plumb safely (set up 2026-10-28, step 1 "Fo
   - Entity `{ t: 'callout', kind: 'section', p1, p2, side, depth: null, target }`. `side` +1 means it looks to the left of p1→p2 in drawing coordinates. `sectionGeom` draws a center-line cut and, at each end, a split bubble with a solid arrowhead.
   - The Sheets panel for a drawing lists its marks (Link… / Flip direction / Delete). Drawings has right-click → Flip direction.
   - Callout strokes, fills and texts aren't clipped by a sheet item's frame (`callout` flag), since marks often reach past it.
+- Splines in Drawings (Founder's request, 2026-12-08): SPLINE (`SPL`, toolbar Draw).
+  - **Methods:** Fit (default) passes through the clicked points (global cubic B-spline interpolation, chord-length parameters, knots by averaging; it's sampled exactly at the fit points). CV makes them control vertices (clamped uniform cubic, through the ends only). Method is remembered.
+  - **Options:** Close gives a periodic (smooth all round) curve. Undo drops the last point; Enter finishes.
+  - Entity `{ t: 'spline', pts, method, closed }`; the maths is in src/drawings/spline.js (`splinePts`, cached per entity).
+  - Everywhere else a spline is the sampled polyline (prims, drawList, sheets, 3D). Snaps: curve ends, plus the fit points for Fit. Grips move the points; Explode gives a polyline.
+  - TRIM/OFFSET/FILLET don't take splines yet.
+  - File format 8: an older Plumb would quietly leave splines out. (Unknown object types were already harmless: no drawing, a zero extent.)
 - Elevation marks (2026-12-08):
   - **Placing:** the Sheets tool `elevmark` (pick the drawing, click the centre, then one click per direction it looks; up to 4; Enter finishes), or `EM` in Drawings. Pointers snap to 45°, or any angle with Shift in Sheets.
   - Entity `{ t: 'callout', kind: 'elevation', c, arrows: [{ ang, target }] }`, with ang in drawing coordinates. `elevGeom` draws the US interior-elevation indicator: a circle with a solid pointer per direction.

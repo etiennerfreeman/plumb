@@ -1,3 +1,4 @@
+import { splinePts } from './spline.js';
 // 2D drafting core: entities in real (1:1) inches, y up. Annotation sizes are paper inches.
 import { formatLength } from '../units.js';
 import { measure } from '../sheets/doc.js';
@@ -117,6 +118,7 @@ export function prims(e, syms, m = null, depth = 0) {
   switch (e.t) {
     case 'line': return [{ k: 's', a: T(e.a), b: T(e.b), e }];
     case 'pline': { const out = []; const n = e.pts.length; for (let i = 0; i < (e.closed ? n : n - 1); i++) out.push({ k: 's', a: T(e.pts[i]), b: T(e.pts[(i + 1) % n]), e, i }); return out; }
+    case 'spline': { const q = splinePts(e).map(T); const out = []; for (let i = 0; i < q.length - 1; i++) out.push({ k: 's', a: q[i], b: q[i + 1], e, i, curve: true }); return out; }
     case 'circle': case 'arc': {
       const A = arcOf(e);
       if (!m) return [{ ...A, e }];
@@ -195,6 +197,7 @@ export function entBox(e, syms, S = 48) {
   switch (e.t) {
     case 'line': return bboxPts([e.a, e.b]);
     case 'pline': return bboxPts(e.pts);
+    case 'spline': return bboxPts([...splinePts(e), ...e.pts]);
     case 'circle': return { x0: e.c.x - e.r, y0: e.c.y - e.r, x1: e.c.x + e.r, y1: e.c.y + e.r };
     case 'arc': return bboxPts(tess(arcOf(e), 0.2));
     case 'text': { const q = textCorners(e, S); return bboxPts(q); }
@@ -255,6 +258,7 @@ export function xform(e, m) {
   switch (e.t) {
     case 'line': c.a = T(e.a); c.b = T(e.b); break;
     case 'pline': c.pts = e.pts.map(T); break;
+    case 'spline': c.pts = e.pts.map(T); break;
     case 'circle': c.c = T(e.c); c.r = e.r * k; break;
     case 'arc': { const A = arcOf(e); c.c = T(e.c); c.r = e.r * k; let a0 = angOf(sub(T(arcEnd(A, 0)), c.c)), a1 = angOf(sub(T(arcEnd(A, 1)), c.c)); if (det(m) < 0) [a0, a1] = [a1, a0]; c.a0 = a0; c.a1 = a1; break; }
     case 'text': c.p = T(e.p); c.rot = det(m) < 0 ? readable((e.rot || 0) + rot + Math.PI) : (e.rot || 0) + rot; if (det(m) < 0) c.rot = readable(angOf(ap({ ...m, e: 0, f: 0 }, P(Math.cos(e.rot || 0), Math.sin(e.rot || 0))))); break;
@@ -274,6 +278,7 @@ export function grips(e) {
   switch (e.t) {
     case 'line': return [{ p: e.a, k: 'a' }, { p: lerp(e.a, e.b, 0.5), k: 'mid' }, { p: e.b, k: 'b' }];
     case 'pline': { const soft = new Set(e.soft || []); return e.pts.map((p, i) => ({ p, k: i })).filter((g) => !soft.has(g.k)); }
+    case 'spline': return e.pts.map((p, i) => ({ p, k: i }));
     case 'circle': return [{ p: e.c, k: 'c' }, { p: P(e.c.x + e.r, e.c.y), k: 'r' }, { p: P(e.c.x, e.c.y + e.r), k: 'r' }];
     case 'arc': { const A = arcOf(e); return [{ p: e.c, k: 'c' }, { p: arcEnd(A, 0), k: 's' }, { p: polar(e.c, e.r, A.a0 + A.sw / 2), k: 'r' }, { p: arcEnd(A, 1), k: 'e' }]; }
     case 'text': return [{ p: e.p, k: 'p' }];
@@ -290,7 +295,7 @@ export function setGrip(e, g, q) {
   const c = cloneEnt(e);
   switch (e.t) {
     case 'line': if (g.k === 'mid') { const d = sub(q, lerp(e.a, e.b, 0.5)); c.a = add(e.a, d); c.b = add(e.b, d); } else c[g.k] = q; break;
-    case 'pline': case 'leader': c.pts[g.k] = q; break;
+    case 'pline': case 'leader': case 'spline': c.pts[g.k] = q; break;
     case 'circle': if (g.k === 'c') c.c = q; else c.r = Math.max(1e-3, dist(q, e.c)); break;
     case 'arc': if (g.k === 'c') c.c = q; else if (g.k === 'r') c.r = Math.max(1e-3, dist(q, e.c)); else if (g.k === 's') c.a0 = angOf(sub(q, e.c)); else c.a1 = angOf(sub(q, e.c)); break;
     case 'text': c.p = q; break;
@@ -306,6 +311,7 @@ export function setGrip(e, g, q) {
 // snap points on an entity
 export function snapPts(e, syms) {
   const out = []; const T0 = (p) => p;
+  if (e.t === 'spline') { const q = splinePts(e); if (!q.length) return out; if (!e.closed) out.push({ p: q[0], kind: 'end' }, { p: q[q.length - 1], kind: 'end' }); if (e.method !== 'cv') for (const p of e.pts.slice(1, -1)) out.push({ p, kind: 'end' }); return out; }
   for (const p of prims(e, syms)) {
     if (p.k === 's') { out.push({ p: p.a, kind: 'end' }, { p: p.b, kind: 'end' }, { p: lerp(p.a, p.b, 0.5), kind: 'mid' }); }
     else { out.push({ p: p.c, kind: 'cen' }); if (p.sw < TAU - 1e-9) { out.push({ p: arcEnd(p, 0), kind: 'end' }, { p: arcEnd(p, 1), kind: 'end' }, { p: polar(p.c, p.r, p.a0 + p.sw / 2), kind: 'mid' }); } else for (let i = 0; i < 4; i++) out.push({ p: polar(p.c, p.r, (i * Math.PI) / 2), kind: 'quad' }); }
@@ -515,6 +521,7 @@ export function drawList(dw, syms, S, opts = {}) {
     switch (e.t) {
       case 'line': st([e.a, e.b]); break;
       case 'pline': st(e.pts, e.closed); break;
+      case 'spline': st(splinePts(e), false, { curve: true }); break;
       case 'circle': case 'arc': { const A = arcOf(e); st(tess(A, A.r * S > 1e5 ? 0.01 : 2 * Math.PI / 180), false, { curve: true }); break; }
       case 'text': out.texts.push({ ...(m ? xform(e, m) : e), sheet }); break;
       case 'dim': { const ee = m ? xform(e, m) : e; const g = dimGeom(ee, S); for (const [a, b] of g.segs) out.strokes.push({ pts: [a, b], pen: e.pen || 'f', lt: 'solid', sheet, anno: true }); out.texts.push({ ...g.text, sheet, anno: true }); break; }

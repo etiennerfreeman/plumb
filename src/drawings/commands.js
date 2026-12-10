@@ -268,6 +268,24 @@ export function* SCALEIMAGE(ed) {
   ed.commit('Scale image', () => sel.forEach((e) => ed.replace(e, G.xform(e, m))));
   ed.msg?.(`<Image scaled ×${+k.toFixed(4)}: those points are now ${formatLength(n)} apart.>`);
 }
+// SPLINE (SPL): a smooth curve. Method Fit (default) passes through the points you click; CV makes them control
+// vertices the curve is pulled toward. Close joins the end back to the start smoothly. Enter finishes.
+export function* SPLINE(ed) {
+  let method = ed.mem.splineMethod || 'fit'; const pts = [];
+  const shape = (extra, closed = false) => ({ t: 'spline', method, closed, pts: extra ? [...pts, extra] : pts });
+  for (;;) {
+    const opts = pts.length >= 3 ? ['Close', 'Undo', 'Method'] : pts.length ? ['Undo', 'Method'] : ['Method'];
+    const r = yield ed.reqPoint(pts.length ? `Specify next ${method === 'cv' ? 'control vertex' : 'fit point'} or [${opts.join('/')}] (Enter to finish):` : `Specify first ${method === 'cv' ? 'control vertex' : 'fit point'} or [Method] (now ${method === 'cv' ? 'CV' : 'Fit'}):`,
+      { base: pts.at(-1), options: opts, preview: (q) => (pts.length ? [shape(q), ...(method === 'cv' ? [{ t: 'pline', pts: [...pts, q], closed: false, lt: 'hidden' }] : [])] : []) });
+    if (!r) break;
+    if (r.option === 'Method') { const k = yield ed.reqPoint('Method [Fit/CV]:', { options: ['Fit', 'CV'], noPoint: true }); if (k?.option) { method = k.option === 'CV' ? 'cv' : 'fit'; ed.mem.splineMethod = method; } continue; }
+    if (r.option === 'Undo') { pts.pop(); continue; }
+    if (r.option === 'Close') { ed.commit('Spline', () => ed.add(shape(null, true))); return; }
+    if (pts.length && dist(r, pts.at(-1)) < 1e-9) continue;
+    pts.push({ x: r.x, y: r.y });
+  }
+  if (pts.length >= 2) ed.commit('Spline', () => ed.add(shape(null))); else if (pts.length) ed.msg('A spline needs at least two points.');
+}
 export function* MIRROR(ed) {
   const sel = yield* selection(ed); if (!sel.length) return; ed.highlight = sel.map((e) => e.id);
   const a = yield ed.reqPoint('Specify first point of mirror line:'); if (!a || a.option) { ed.highlight = []; return; }
@@ -479,9 +497,10 @@ export function* EXPLODE(ed) {
     for (const e of sel) {
       if (e.t === 'insert') { const s = ed.syms[e.sym]; if (!s) continue; ed.remove(e); for (const se of s.ents) ed.add({ ...G.xform(se, e.m), id: undefined, sheet: e.sheet, pen: se.pen || e.pen, lt: se.lt || e.lt }); n++; }
       else if (e.t === 'pline') { ed.remove(e); G.prims(e, ed.syms).forEach((p) => ed.add({ t: 'line', a: p.a, b: p.b, sheet: e.sheet, pen: e.pen, lt: e.lt })); n++; }
+      else if (e.t === 'spline') { ed.remove(e); const q = G.prims(e, ed.syms).map((p) => p.a); const last = G.prims(e, ed.syms).at(-1); if (last) q.push(last.b); ed.add({ t: 'pline', pts: q, closed: false, sheet: e.sheet, pen: e.pen, lt: e.lt, grp: e.grp }); n++; }
     }
   });
-  ed.msg(n ? `${n} object${n > 1 ? 's' : ''} exploded.` : 'Only groups, symbols and polylines can be exploded.');
+  ed.msg(n ? `${n} object${n > 1 ? 's' : ''} exploded.` : 'Only groups, symbols, polylines and splines can be exploded.');
 }
 export function* JOIN(ed) {
   const sel = yield* selection(ed, 'Select source object or multiple objects to join at once:'); if (!sel.length) return;
@@ -763,7 +782,7 @@ export const COMMANDS = {
   LINE: { fn: LINE, alias: ['L'], label: 'Line' }, PLINE: { fn: PLINE, alias: ['PL', 'POLYLINE', 'POLY'], label: 'Polyline' }, RECTANG: { fn: RECTANG, alias: ['REC', 'RECT', 'RECTANGLE'], label: 'Rectangle' },
   CIRCLE: { fn: CIRCLE, alias: ['C', 'CIR'], label: 'Circle' }, TANCIRCLE: { fn: TANCIRCLE, alias: ['TC', 'TTR', 'CTAN'], label: 'Circle tangent to two lines' }, TANLINE: { fn: TANLINE, alias: ['TL', 'CTL'], label: 'Circle tangent to a line at a point' }, ARC: { fn: ARC, alias: ['A'], label: 'Arc' },
   MOVE: { fn: MOVE, alias: ['M'], label: 'Move' }, COPY: { fn: COPY, alias: ['CO', 'CP', 'ARRAY', 'AR', 'ARRAYRECT', 'ARRAYPATH'], label: 'Copy' }, ROTATE: { fn: ROTATE, alias: ['RO'], label: 'Rotate' },
-  SCALE: { fn: SCALE, alias: ['SC'], label: 'Scale' }, SCALEIMAGE: { fn: SCALEIMAGE, alias: ['SCI'], label: 'Scale image' }, MIRROR: { fn: MIRROR, alias: ['MI'], label: 'Mirror' }, OFFSET: { fn: OFFSET, alias: ['O'], label: 'Offset' },
+  SPLINE: { fn: SPLINE, alias: ['SPL'], label: 'Spline' }, SCALE: { fn: SCALE, alias: ['SC'], label: 'Scale' }, SCALEIMAGE: { fn: SCALEIMAGE, alias: ['SCI'], label: 'Scale image' }, MIRROR: { fn: MIRROR, alias: ['MI'], label: 'Mirror' }, OFFSET: { fn: OFFSET, alias: ['O'], label: 'Offset' },
   TRIM: { fn: TRIM, alias: ['TR'], label: 'Trim' }, EXTEND: { fn: EXTEND, alias: ['EX'], label: 'Extend' }, FILLET: { fn: FILLET, alias: ['F'], label: 'Fillet' },
   ERASE: { fn: ERASE, alias: ['E', 'DEL', 'DELETE'], label: 'Erase' }, EXPLODE: { fn: EXPLODE, alias: ['X'], label: 'Explode' }, GROUP: { fn: GROUP, alias: ['G'], label: 'Group' }, DETAILTAG: { fn: DETAILTAG, alias: ['DT'], label: 'Detail tag' }, SECTIONMARK: { fn: SECTIONMARK, alias: ['SM'], label: 'Section mark' }, ELEVMARK: { fn: ELEVMARK, alias: ['EM'], label: 'Elevation mark' }, UNGROUP: { fn: UNGROUP, alias: ['UG'], label: 'Ungroup' }, JOIN: { fn: JOIN, alias: ['J'], label: 'Join' },
   DIST: { fn: DIST, alias: ['DI', 'DISTANCE', 'MEASURE', 'MEA', 'MEASUREGEOM'], label: 'Measure distance' },
@@ -786,7 +805,7 @@ export const BUILTINS = {
 export const NOT_YET = {
   CHAMFER: 'Not in Plumb yet. FILLET with radius 0 makes a sharp corner.', CHA: 'CHAMFER',
   STRETCH: 'Not in Plumb yet. Drag grips to stretch an object.', S: 'STRETCH',
-  POLYGON: 'Not in Plumb yet. Use PLINE or RECTANG.', POL: 'POLYGON', ELLIPSE: 'Not in Plumb yet.', EL: 'ELLIPSE', SPLINE: 'Not in Plumb yet. Use PLINE with arcs.', SPL: 'SPLINE',
+  POLYGON: 'Not in Plumb yet. Use PLINE or RECTANG.', POL: 'POLYGON', ELLIPSE: 'Not in Plumb yet.', EL: 'ELLIPSE',
   BREAK: 'Not in Plumb yet. TRIM between two lines does most of it.', BR: 'BREAK', LENGTHEN: 'Not in Plumb yet. Use EXTEND or drag a grip.', LEN: 'LENGTHEN',
   PEDIT: 'Not in Plumb yet. Drag polyline grips to edit vertices.', PE: 'PEDIT', XLINE: 'Not in Plumb yet.', XL: 'XLINE', DONUT: 'Not in Plumb yet.', DO: 'DONUT',
   LIST: 'Not in Plumb yet. The Properties panel shows the selected object.', LI: 'LIST', LS: 'LIST', ALIGN: 'Not in Plumb yet. Use MOVE then ROTATE.', AL: 'ALIGN',

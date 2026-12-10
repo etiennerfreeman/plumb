@@ -7,7 +7,7 @@
 //   3. add a test in test/unit/fileformat.test.mjs with a small file in the old shape
 // Migrations only ever move forward one step, and must work on files that are missing optional parts.
 
-export const FORMAT = 7;
+export const FORMAT = 8;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 
@@ -46,6 +46,9 @@ export const MIGRATIONS = {
   // 6 → 7: elevation marks (callouts with kind 'elevation': c, arrows [{ ang, target }]). From now on a callout kind
   // a Plumb doesn't know is skipped instead of misdrawn, so later kinds won't need a bump of their own.
   6: () => {},
+  // 7 → 8: splines in drawings (t: 'spline', pts, method 'fit' | 'cv', closed). An older Plumb would quietly leave
+  // them out, so it's told to update.
+  7: () => {},
 };
 
 export class NewerFileError extends Error {
